@@ -42,8 +42,8 @@ private const val SKIP_EXIT_DISTANCE_FRACTION = 0.34f
 /** Where the incoming card starts from, on the opposite side. */
 private const val SKIP_ENTER_DISTANCE_FRACTION = 0.26f
 
-private const val SKIP_EXIT_DURATION_MS = 130
-private const val SKIP_EXIT_FADE_DURATION_MS = 110
+private const val SKIP_EXIT_DURATION_MS = 90
+private const val SKIP_EXIT_FADE_DURATION_MS = 80
 private const val SKIP_ENTER_FADE_DURATION_MS = 190
 
 /**

@@ -366,25 +366,6 @@ fun SettingsScreen(
                 }
             }
         }
-
-        var isTransitioning by remember { mutableStateOf(true) }
-        LaunchedEffect(Unit) {
-            kotlinx.coroutines.delay(com.pixel.player.presentation.navigation.SCREEN_OPEN_DURATION.toLong())
-            isTransitioning = false
-        }
-
-        if (isTransitioning) {
-            Box(modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                     awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent()
-                        }
-                    }
-                }
-            )
-        }
     }
 }
 

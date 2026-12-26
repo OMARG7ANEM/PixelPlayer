@@ -266,8 +266,18 @@ fun SongInfoBottomSheet(
         }
         parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
-    val songLocationInfo = remember(song.path, song.contentUriString) {
-        songInfoViewModel.getSongLocationInfo(song)
+    val songLocationInfo by androidx.compose.runtime.produceState(
+        initialValue = com.pixel.player.presentation.viewmodel.SongInfoBottomSheetViewModel.SongLocationInfo(
+            labelRes = R.string.song_info_label_path,
+            value = song.path,
+            isCloud = false
+        ),
+        key1 = song.path,
+        key2 = song.contentUriString
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            songInfoViewModel.getSongLocationInfo(song)
+        }
     }
 
     LaunchedEffect(song.id) {

@@ -1,0 +1,216 @@
+name: Fork Cloud Build (Phones & Tablets)
+
+on:
+  push:
+    branches:
+      - master
+      - main
+      - "optim/**"
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "assets/**"
+      - "fastlane/**"
+      - "LICENSE"
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: Publish signed APKs as a GitHub Release for direct tablet/phone download
+        required: false
+        type: boolean
+        default: true
+      include_universal:
+        description: Also build a universal APK alongside arm64-v8a and armeabi-v7a
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test & Build Signed APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Compute fork build version
+        id: version
+        run: |
+          BASE_VERSION="$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)"
+          BASE_CODE="$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)"
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          RUN_NUM="${GITHUB_RUN_NUMBER}"
+          VERSION_NAME="${BASE_VERSION}-fork.${RUN_NUM}.${SHORT_SHA}"
+          VERSION_CODE=$((BASE_CODE - 100000 + RUN_NUM))
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "short_sha=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKM" ]; then
+            yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.5.0
+
+      - name: Run Kotlin compile check and unit tests
+        run: ./gradlew :app:compileDebugKotlin :app:testDebugUnitTest
+
+      - name: Build unsigned release APKs
+        env:
+          INCLUDE_UNIVERSAL: ${{ github.event_name != 'workflow_dispatch' || inputs.include_universal }}
+        run: >
+          ./gradlew :app:assembleRelease
+          -Ppixelplayer.enableAbiSplits=true
+          -Ppixelplayer.includeUniversalApk=${INCLUDE_UNIVERSAL}
+          -Ppixelplayer.disableReleaseSigning=true
+          -PAPP_VERSION_NAME=${{ steps.version.outputs.name }}
+          -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
+
+      - name: Verify Glance widget R8 mapping invariant
+        run: |
+          mapping=app/build/outputs/mapping/release/mapping.txt
+          test -s "$mapping" || { echo "::error::R8 mapping file missing"; exit 1; }
+          grep -Fq "com.pixel.player.ui.glancewidget.BarWidget4x1 -> com.pixel.player.ui.glancewidget.BarWidget4x1:" "$mapping" || {
+            echo "::error::Glance widget class was obfuscated in mapping.txt"
+            exit 1
+          }
+
+      - name: Sign APKs (v1 + v2 + v3 for Xiaomi HyperOS & Android 11-17) and verify 16KB alignment
+        id: sign
+        env:
+          FORK_KEYSTORE_B64: ${{ secrets.FORK_KEYSTORE_B64 }}
+          FORK_STORE_PASSWORD: ${{ secrets.FORK_STORE_PASSWORD }}
+          FORK_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
+          FORK_KEY_PASSWORD: ${{ secrets.FORK_KEY_PASSWORD }}
+          INCLUDE_UNIVERSAL: ${{ github.event_name != 'workflow_dispatch' || inputs.include_universal }}
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          echo "Using build-tools: $tools"
+
+          umask 077
+          keystore_dir=$(mktemp -d)
+          keystore="$keystore_dir/fork-release.jks"
+          trap 'rm -rf "$keystore_dir"' EXIT
+
+          if [ -n "$FORK_KEYSTORE_B64" ] && [ -n "$FORK_STORE_PASSWORD" ] && [ -n "$FORK_KEY_ALIAS" ] && [ -n "$FORK_KEY_PASSWORD" ]; then
+            printf '%s' "$FORK_KEYSTORE_B64" | base64 -d > "$keystore"
+            STORE_PASS="$FORK_STORE_PASSWORD"
+            KEY_ALIAS="$FORK_KEY_ALIAS"
+            KEY_PASS="$FORK_KEY_PASSWORD"
+            echo "persistent_key=true" >> "$GITHUB_OUTPUT"
+          else
+            STORE_PASS="$(openssl rand -hex 24)"
+            KEY_PASS="$STORE_PASS"
+            KEY_ALIAS="pixelplayer-fork-key"
+            keytool -genkeypair -v -keystore "$keystore" -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=PixelPlayer Fork Build, OU=Fork, O=PixelPlayerFork, L=World, S=World, C=US" >/dev/null
+            echo "persistent_key=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          mkdir -p fork-apks
+          abis=(arm64-v8a armeabi-v7a)
+          if [ "$INCLUDE_UNIVERSAL" = "true" ]; then
+            abis+=(universal)
+          fi
+
+          for abi in "${abis[@]}"; do
+            src="app/build/outputs/apk/release/app-${abi}-release-unsigned.apk"
+            out="fork-apks/PixelPlayer-${{ steps.version.outputs.name }}-${abi}.apk"
+            test -f "$src" || { echo "::error::Missing expected unsigned APK: $src"; exit 1; }
+
+            "$tools/apksigner" sign \
+              --ks "$keystore" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass "pass:$STORE_PASS" \
+              --key-pass "pass:$KEY_PASS" \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$out" \
+              "$src"
+
+            verify_out=$("$tools/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$out")
+            echo "$verify_out"
+            grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$verify_out" || {
+              echo "::error::$out missing v2 signature"
+              exit 1
+            }
+            grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$verify_out" || {
+              echo "::error::$out missing v3 signature"
+              exit 1
+            }
+
+            "$tools/zipalign" -c -P 16 4 "$out"
+            "$tools/aapt2" dump badging "$out" | head -n 4
+          done
+
+          gzip -9 -c app/build/outputs/mapping/release/mapping.txt \
+            > "fork-apks/PixelPlayer-${{ steps.version.outputs.name }}-mapping.txt.gz"
+
+      - name: Upload signed APK artifacts
+        id: upload
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: PixelPlayer-fork-${{ steps.version.outputs.short_sha }}
+          path: fork-apks/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Publish GitHub Release (optional direct APK download)
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.name }}
+        run: |
+          NOTES="Optimized fork build for Android phones and tablets (including Xiaomi Pad 8 / HyperOS 3).
+          - Signed with APK Signature Scheme v1 + v2 + v3 (fixes HyperOS package installer rejection)
+          - Verified 16 KB page alignment
+          - Download \`arm64-v8a\` for Xiaomi Pad 8 and modern 64-bit phones, or \`universal\` for any device."
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "PixelPlayer Fork ${{ steps.version.outputs.name }}" \
+            --notes "$NOTES" \
+            --prerelease \
+            fork-apks/*.apk fork-apks/*.txt.gz
+
+      - name: Write build summary
+        run: |
+          {
+            echo "## PixelPlayer Fork Build"
+            echo
+            echo "- **Version:** \`${{ steps.version.outputs.name }}\` (code \`${{ steps.version.outputs.code }}\`)"
+            echo "- **Recommended APK for Xiaomi Pad 8 & modern phones:** \`PixelPlayer-${{ steps.version.outputs.name }}-arm64-v8a.apk\`"
+            echo "- **Signing:** APK Signature Scheme v1 + v2 + v3 verified"
+            if [ "${{ steps.sign.outputs.persistent_key }}" = "false" ]; then
+              echo
+              echo "> **Tip:** This run used a temporary signing key. To update future builds in place without uninstalling, add repository secrets \`FORK_KEYSTORE_B64\`, \`FORK_STORE_PASSWORD\`, \`FORK_KEY_ALIAS\`, and \`FORK_KEY_PASSWORD\`."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

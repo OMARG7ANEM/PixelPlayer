@@ -105,8 +105,13 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -533,7 +538,14 @@ fun LyricsSheet(
     val shareHighlightColor = lyricHighlightColor.copy(alpha = 0.18f)
 
     var immersiveMode by remember { mutableStateOf(false) }
-    var lastInteractionTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // SharedFlow instead of a Compose state timestamp so 144-240 Hz touch/drag events reset the
+    // timer without recomposing the entire LyricsSheet on every pointer move.
+    val immersiveResetEvents = remember {
+        MutableSharedFlow<Unit>(
+            extraBufferCapacity = 1,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST
+        )
+    }
     var isListDragged by remember { mutableStateOf(false) }
     var showMoreSheet by remember { mutableStateOf(false) }
 
@@ -566,12 +578,16 @@ fun LyricsSheet(
         onDispose { context.unregisterReceiver(receiver) }
     }
 
-    LaunchedEffect(immersiveLyricsEnabled, lastInteractionTime, showSyncedLyrics, isImmersiveTemporarilyDisabled, shareSelection.isActive, isListDragged) {
+    LaunchedEffect(immersiveLyricsEnabled, showSyncedLyrics, isImmersiveTemporarilyDisabled, shareSelection.isActive, isListDragged) {
         if (immersiveLyricsEnabled && showSyncedLyrics == true && !isImmersiveTemporarilyDisabled && !shareSelection.isActive) {
             // Never while the list is under a finger; the time starts over once it is let go.
             if (isListDragged) return@LaunchedEffect
-            delay(immersiveLyricsTimeout)
-            immersiveMode = true
+            immersiveResetEvents
+                .onStart { emit(Unit) }
+                .collectLatest {
+                    delay(immersiveLyricsTimeout)
+                    immersiveMode = true
+                }
         } else {
             immersiveMode = false
         }
@@ -597,8 +613,8 @@ fun LyricsSheet(
     }
 
     fun resetImmersiveTimer() {
-        lastInteractionTime = System.currentTimeMillis()
-        immersiveMode = false
+        if (immersiveMode) immersiveMode = false
+        immersiveResetEvents.tryEmit(Unit)
     }
 
     LaunchedEffect(currentSong, lyrics, isLoadingLyrics, isAskingAboutEmbeddedLyrics, isPlayerExpanded) {
@@ -669,13 +685,15 @@ fun LyricsSheet(
                 }
             }
             .pointerInput(Unit) {
+                var swipeProgressJob: Job? = null
                 detectDragGestures(
                     onDragStart = {
                         isSwipeActive = true
                         hasTriggeredAction = false
                         dragOffset = 0f
                         resetImmersiveTimer()
-                        coroutineScope.launch {
+                        swipeProgressJob?.cancel()
+                        swipeProgressJob = coroutineScope.launch {
                             swipeProgress.snapTo(0f)
                         }
                     },
@@ -688,7 +706,8 @@ fun LyricsSheet(
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         }
 
-                        coroutineScope.launch {
+                        swipeProgressJob?.cancel()
+                        swipeProgressJob = coroutineScope.launch {
                              swipeProgress.animateTo(0f, tween(200))
                              dragOffset = 0f
                         }
@@ -696,7 +715,8 @@ fun LyricsSheet(
                     onDragCancel = {
                         isSwipeActive = false
                         dragOffset = 0f
-                        coroutineScope.launch {
+                        swipeProgressJob?.cancel()
+                        swipeProgressJob = coroutineScope.launch {
                             swipeProgress.animateTo(0f, tween(200))
                         }
                     },
@@ -708,7 +728,8 @@ fun LyricsSheet(
                             dragOffset += dragAmount.x
                             val progress = (abs(dragOffset) / swipeThresholdPx).coerceIn(0f, 1f)
                             
-                            coroutineScope.launch {
+                            swipeProgressJob?.cancel()
+                            swipeProgressJob = coroutineScope.launch {
                                 swipeProgress.snapTo(progress)
                             }
                         }
@@ -1742,7 +1763,8 @@ fun LyricLineRow(
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val radiusPx = blurRadiusState.value.toPx()
                     renderEffect = if (radiusPx > 0.5f) {
-                        lineBlurEffectCache.get(radiusPx.roundToInt().toFloat())
+                        val quantizedPx = ((radiusPx / 2f).roundToInt() * 2f).coerceAtLeast(2f)
+                        lineBlurEffectCache.get(quantizedPx)
                     } else {
                         null
                     }

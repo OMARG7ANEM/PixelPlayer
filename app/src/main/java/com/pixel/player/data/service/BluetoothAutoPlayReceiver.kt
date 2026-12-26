@@ -48,7 +48,6 @@ class BluetoothAutoPlayReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         val hasConnectPermission = hasBluetoothConnectPermission(appContext)
         val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-        val majorDeviceClass = if (hasConnectPermission) device?.let(::majorDeviceClassOf) else null
         val isLowEnergy = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             intent.getIntExtra(BluetoothDevice.EXTRA_TRANSPORT, BluetoothDevice.TRANSPORT_AUTO) ==
             BluetoothDevice.TRANSPORT_LE
@@ -56,6 +55,8 @@ class BluetoothAutoPlayReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         scope.launch {
             try {
+                // Querying BluetoothClass performs Binder IPC to the Bluetooth service; keep it off Main.
+                val majorDeviceClass = if (hasConnectPermission) device?.let(::majorDeviceClassOf) else null
                 val audioManager = appContext.getSystemService(AudioManager::class.java)
                 val target = BluetoothAutoPlayTarget(
                     address = device?.address,

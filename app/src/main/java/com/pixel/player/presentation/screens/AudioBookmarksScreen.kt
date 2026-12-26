@@ -1981,11 +1981,11 @@ private fun BookmarkMomentPrimaryActions(
                 if (clickPending) return@BookmarkMomentExpressiveActionButton
                 clickPending = true
                 renameVisualPressed = true
+                onRename()
                 coroutineScope.launch {
-                    delay(180)
+                    delay(120)
                     renameVisualPressed = false
                     clickPending = false
-                    onRename()
                 }
             }
         )
@@ -2002,11 +2002,11 @@ private fun BookmarkMomentPrimaryActions(
                 if (clickPending) return@BookmarkMomentExpressiveActionButton
                 clickPending = true
                 copyVisualPressed = true
+                onCopyCue()
                 coroutineScope.launch {
-                    delay(180)
+                    delay(120)
                     copyVisualPressed = false
                     clickPending = false
-                    onCopyCue()
                 }
             }
         )
@@ -2057,11 +2057,11 @@ private fun BookmarkMomentDeleteAction(
             if (clickPending) return@FilledTonalButton
             clickPending = true
             deleteVisualPressed = true
+            onDelete()
             coroutineScope.launch {
-                delay(180)
+                delay(120)
                 deleteVisualPressed = false
                 clickPending = false
-                onDelete()
             }
         }
     ) {

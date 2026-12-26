@@ -23,6 +23,7 @@ import androidx.media3.common.util.UnstableApi
 import com.pixel.player.data.preferences.ThemePreferencesRepository
 import com.pixel.player.data.preferences.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -159,7 +160,10 @@ class ExternalPlayerActivity : ComponentActivity() {
                             0
                         })
                 if (takeFlags != 0) {
-                    runCatching { contentResolver.takePersistableUriPermission(uri, takeFlags) }
+                    val resolver = contentResolver
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching { resolver.takePersistableUriPermission(uri, takeFlags) }
+                    }
                 }
             }
         }

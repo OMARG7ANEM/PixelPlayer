@@ -245,14 +245,19 @@ object AppModule {
         val activityManager = context.getSystemService(ActivityManager::class.java)
         val isLowRamDevice = activityManager?.isLowRamDevice == true
         val memoryClassMb = activityManager?.memoryClass ?: 256
+        val isLargeScreen = context.resources.configuration.smallestScreenWidthDp >= 600
         val memoryCacheBytes = when {
             isLowRamDevice -> 16 * 1024 * 1024
             memoryClassMb <= 256 -> 28 * 1024 * 1024
+            isLargeScreen && memoryClassMb >= 512 -> 80 * 1024 * 1024
+            isLargeScreen -> 64 * 1024 * 1024
+            memoryClassMb >= 512 -> 56 * 1024 * 1024
             else -> 40 * 1024 * 1024
         }
         val diskCacheBytes = when {
             isLowRamDevice -> 50L * 1024 * 1024
             memoryClassMb <= 256 -> 80L * 1024 * 1024
+            isLargeScreen -> 160L * 1024 * 1024
             else -> 100L * 1024 * 1024
         }
         return ImageLoader.Builder(context)

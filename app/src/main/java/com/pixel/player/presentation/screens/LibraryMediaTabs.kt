@@ -40,8 +40,10 @@ import androidx.navigation.NavController
 import androidx.paging.LoadState
 import androidx.paging.compose.LazyPagingItems
 import coil.imageLoader
+import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.size.Size
+import com.pixel.player.utils.LocalArtworkUri
 import com.pixel.player.R
 import com.pixel.player.data.model.Album
 import com.pixel.player.data.model.Artist
@@ -163,65 +165,68 @@ fun LibraryAlbumsTab(
         KeepUnscrolledGridAtTop(items = albums, itemKey = Album::id, gridState = gridState)
     }
 
-    LaunchedEffect(albums, gridState, listState, isListView) {
+    LaunchedEffect(albums, gridState, listState, isListView, albumGridColumns) {
         if (isListView) {
-            snapshotFlow { listState.layoutInfo }
-                .debounce(150)
+            snapshotFlow {
+                val visible = listState.layoutInfo.visibleItemsInfo
+                visible.lastOrNull()?.index ?: -1
+            }
                 .distinctUntilChanged()
-                .collect { layoutInfo ->
-                    val visibleItemsInfo = layoutInfo.visibleItemsInfo
-                    if (visibleItemsInfo.isNotEmpty() && albums.itemCount > 0) {
-                        val lastVisibleItemIndex = visibleItemsInfo.last().index
-                        val totalItemsCount = albums.itemCount
-                        val prefetchThreshold = 5
-                        val prefetchCount = 4
-
-                        if (totalItemsCount > lastVisibleItemIndex + 1 && lastVisibleItemIndex + prefetchThreshold >= totalItemsCount - prefetchCount) {
-                            val startIndexToPrefetch = lastVisibleItemIndex + 1
-                            val endIndexToPrefetch = (startIndexToPrefetch + prefetchCount).coerceAtMost(totalItemsCount)
-
-                            (startIndexToPrefetch until endIndexToPrefetch).forEach { indexToPrefetch ->
-                                val album = albums.peek(indexToPrefetch)
-                                album?.albumArtUriString?.let { uri ->
-                                    val request = ImageRequest.Builder(context)
-                                        .data(withLocalArtworkCacheVersion(uri, AlbumArtUtils.artworkCacheVersion.value))
-                                        .size(Size(256, 256))
-                                        .build()
-                                    imageLoader.enqueue(request)
-                                }
+                .debounce(80)
+                .collect { lastVisibleItemIndex ->
+                    val totalItemsCount = albums.itemCount
+                    if (lastVisibleItemIndex >= 0 && totalItemsCount > lastVisibleItemIndex + 1) {
+                        val startIndexToPrefetch = lastVisibleItemIndex + 1
+                        val endIndexToPrefetch = (startIndexToPrefetch + 6).coerceAtMost(totalItemsCount)
+                        val artworkVersion = AlbumArtUtils.artworkCacheVersion.value
+                        for (indexToPrefetch in startIndexToPrefetch until endIndexToPrefetch) {
+                            val album = albums.peek(indexToPrefetch) ?: continue
+                            val uri = album.albumArtUriString?.takeIf { it.isNotBlank() } ?: continue
+                            val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(uri)) {
+                                CachePolicy.DISABLED
+                            } else {
+                                CachePolicy.ENABLED
                             }
+                            val request = ImageRequest.Builder(context)
+                                .data(withLocalArtworkCacheVersion(uri, artworkVersion))
+                                .size(Size(256, 256))
+                                .diskCachePolicy(diskPolicy)
+                                .build()
+                            imageLoader.enqueue(request)
                         }
                     }
                 }
         } else {
-            snapshotFlow { gridState.layoutInfo }
-                .debounce(150)
+            val prefetchCount = (albumGridColumns * 2).coerceAtLeast(6)
+            snapshotFlow {
+                val visible = gridState.layoutInfo.visibleItemsInfo
+                visible.lastOrNull()?.index ?: -1
+            }
                 .distinctUntilChanged()
-                .collect { layoutInfo ->
-                    val visibleItemsInfo = layoutInfo.visibleItemsInfo
-                    if (visibleItemsInfo.isNotEmpty() && albums.itemCount > 0) {
-                        val lastVisibleItemIndex = visibleItemsInfo.last().index
-                        val totalItemsCount = albums.itemCount
-                        val prefetchThreshold = 5
-                        val prefetchCount = 4
-
-                        if (totalItemsCount > lastVisibleItemIndex + 1 && lastVisibleItemIndex + prefetchThreshold >= totalItemsCount - prefetchCount) {
-                            val startIndexToPrefetch = lastVisibleItemIndex + 1
-                            val endIndexToPrefetch = (startIndexToPrefetch + prefetchCount).coerceAtMost(totalItemsCount)
-
-                            (startIndexToPrefetch until endIndexToPrefetch).forEach { indexToPrefetch ->
-                                val album = albums.peek(indexToPrefetch)
-                                album?.albumArtUriString?.let { uri ->
-                                    val request = ImageRequest.Builder(context)
-                                        .data(withLocalArtworkCacheVersion(uri, AlbumArtUtils.artworkCacheVersion.value))
-                                        .size(Size(384, 384))
-                                        .build()
-                                    imageLoader.enqueue(request)
-                                }
+                .debounce(80)
+                .collect { lastVisibleItemIndex ->
+                    val totalItemsCount = albums.itemCount
+                    if (lastVisibleItemIndex >= 0 && totalItemsCount > lastVisibleItemIndex + 1) {
+                        val startIndexToPrefetch = lastVisibleItemIndex + 1
+                        val endIndexToPrefetch = (startIndexToPrefetch + prefetchCount).coerceAtMost(totalItemsCount)
+                        val artworkVersion = AlbumArtUtils.artworkCacheVersion.value
+                        for (indexToPrefetch in startIndexToPrefetch until endIndexToPrefetch) {
+                            val album = albums.peek(indexToPrefetch) ?: continue
+                            val uri = album.albumArtUriString?.takeIf { it.isNotBlank() } ?: continue
+                            val diskPolicy = if (LocalArtworkUri.isLocalArtworkUri(uri)) {
+                                CachePolicy.DISABLED
+                            } else {
+                                CachePolicy.ENABLED
                             }
+                            val request = ImageRequest.Builder(context)
+                                .data(withLocalArtworkCacheVersion(uri, artworkVersion))
+                                .size(Size(384, 384))
+                                .diskCachePolicy(diskPolicy)
+                                .build()
+                            imageLoader.enqueue(request)
                         }
                     }
-            }
+                }
         }
     }
 

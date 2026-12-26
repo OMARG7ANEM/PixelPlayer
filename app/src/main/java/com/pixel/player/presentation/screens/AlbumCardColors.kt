@@ -42,6 +42,8 @@ internal class AlbumCardColors(
 ) {
     val container: Color get() = mix(app.primaryContainer, cover.primaryContainer)
     val content: Color get() = mix(app.onPrimaryContainer, cover.onPrimaryContainer)
+    internal val appContainer: Color get() = app.primaryContainer
+    internal val coverContainer: Color get() = cover.primaryContainer
 
     private fun mix(appColor: Color, coverColor: Color): Color = when (val share = coverShare.value) {
         0f -> appColor
@@ -79,13 +81,38 @@ internal fun Modifier.albumCardBackground(colors: AlbumCardColors, shape: Shape)
 internal fun Modifier.albumArtworkFade(colors: AlbumCardColors, shape: Shape, downwards: Boolean): Modifier =
     drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
-        val stops = listOf(Color.Transparent, colors.container)
-        val brush = when {
-            downwards -> Brush.verticalGradient(stops)
-            layoutDirection == LayoutDirection.Rtl -> Brush.horizontalGradient(stops.asReversed())
-            else -> Brush.horizontalGradient(stops)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        fun createFadeBrush(targetColor: Color): Brush {
+            val stops = listOf(Color.Transparent, targetColor)
+            return when {
+                downwards -> Brush.verticalGradient(stops)
+                isRtl -> Brush.horizontalGradient(stops.asReversed())
+                else -> Brush.horizontalGradient(stops)
+            }
         }
-        onDrawBehind { drawOutline(outline, brush) }
+        val appColor = colors.appContainer
+        val coverColor = colors.coverContainer
+        val appBrush = createFadeBrush(appColor)
+        val coverBrush = if (coverColor == appColor) appBrush else createFadeBrush(coverColor)
+        var lastDynamicColor = Color.Unspecified
+        var lastDynamicBrush: Brush? = null
+        // Read animated colors.container only inside onDrawBehind so the 200 ms fade never
+        // invalidates drawWithCache or recomputes shape outlines across visible tablet cards.
+        onDrawBehind {
+            val currentColor = colors.container
+            val brush = when (currentColor) {
+                appColor -> appBrush
+                coverColor -> coverBrush
+                lastDynamicColor -> lastDynamicBrush ?: createFadeBrush(currentColor).also {
+                    lastDynamicBrush = it
+                }
+                else -> createFadeBrush(currentColor).also {
+                    lastDynamicColor = currentColor
+                    lastDynamicBrush = it
+                }
+            }
+            drawOutline(outline, brush)
+        }
     }
 
 /** Height of an album row, loaded or not: its paddings, the title and two lines under it. */

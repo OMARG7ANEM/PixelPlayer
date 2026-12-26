@@ -67,6 +67,12 @@ val SettingsContentMaxWidth: Dp = 840.dp
 /** The same for the library, Search and pages of songs, whose rows hold more side by side. */
 val SongListMaxWidth: Dp = 880.dp
 
+/** Stats dashboard stays balanced on wide tablets instead of stretching edge-to-edge. */
+val StatsContentMaxWidth: Dp = 1040.dp
+
+/** Home dashboard caps its maximum width on large landscape tablets while staying edge-to-edge on phones. */
+val HomeContentMaxWidth: Dp = 1160.dp
+
 /** Corner radius of a depth surface while it waits off-screen or behind another one. */
 private const val RestingCornerRadiusDp = 32f
 
@@ -337,8 +343,8 @@ internal fun ScreenSurface(
                     }
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                         val blurDp = if (navigationBlur) NavigationBlurRadiusDp * depthAmount() else 0f
-                        // Quantized to 2px steps so the cached RenderEffect is reused between them.
-                        val quantizedPx = (blurDp.dp.toPx() / 2f).roundToInt() * 2f
+                        // Quantized to 4px steps and backed by BlurEffectCache's shared pool.
+                        val quantizedPx = (blurDp.dp.toPx() / 4f).roundToInt() * 4f
                         renderEffect = blurEffectCache.get(quantizedPx)
                     }
                 }

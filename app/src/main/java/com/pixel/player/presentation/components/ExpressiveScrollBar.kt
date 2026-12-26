@@ -51,8 +51,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import com.pixel.player.ui.theme.LocalShowScrollbar
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private data class ScrollMetrics(
@@ -194,7 +196,16 @@ fun ExpressiveScrollBar(
         var pendingScrollOffset by remember(listState, gridState) { mutableIntStateOf(0) }
         var retainedDragLabel by remember(listState, gridState) { mutableStateOf<String?>(null) }
         val displayedProgress = remember(listState, gridState) { Animatable(0f) }
+        // Fast non-suspending scroll tracker used during active flings/drags so 144 Hz scrolling
+        // never cancels coroutines or locks Animatable's MutatorMutex on every frame.
+        val directScrollProgress = remember(listState, gridState) { mutableFloatStateOf(-1f) }
         var hasSyncedDisplayedProgress by remember(listState, gridState) { mutableStateOf(false) }
+
+        fun currentDisplayProgress(): Float = when {
+            isDragging && dragProgress >= 0f -> dragProgress
+            directScrollProgress.floatValue >= 0f -> directScrollProgress.floatValue
+            else -> displayedProgress.value
+        }
 
         val primaryColor = MaterialTheme.colorScheme.primary
         val surfaceVariantColor = MaterialTheme.colorScheme.secondaryContainer
@@ -390,19 +401,22 @@ fun ExpressiveScrollBar(
         LaunchedEffect(listState, gridState, constraintsMaxHeight, minHeight, isDragging) {
             if (isDragging) return@LaunchedEffect
 
+            var smoothJumpJob: Job? = null
             snapshotFlow { getScrollStats() }
                 .distinctUntilChanged()
-                .collectLatest { stats ->
+                .collect { stats ->
                     val targetProgress = stats.progress
                     if (!hasSyncedDisplayedProgress) {
-                        displayedProgress.snapTo(targetProgress)
+                        smoothJumpJob?.cancel()
+                        directScrollProgress.floatValue = targetProgress
                         hasSyncedDisplayedProgress = true
                     } else {
                         val sourceIsScrolling =
                             listState?.isScrollInProgress == true ||
                                 gridState?.isScrollInProgress == true
+                        val currentProgress = currentDisplayProgress()
                         val handleDeltaPx =
-                            abs(targetProgress - displayedProgress.value) * stats.scrollableHeight
+                            abs(targetProgress - currentProgress) * stats.scrollableHeight
                         val estimatedStepPx =
                             stats.scrollableHeight / stats.maxScrollIndex.coerceAtLeast(1).toFloat()
                         val shouldSmoothJump =
@@ -411,15 +425,21 @@ fun ExpressiveScrollBar(
                                 handleDeltaPx >= smoothJumpMinDistancePx
 
                         if (shouldSmoothJump) {
-                            displayedProgress.animateTo(
-                                targetValue = targetProgress,
-                                animationSpec = tween(
-                                    durationMillis = 70,
-                                    easing = FastOutSlowInEasing
+                            smoothJumpJob?.cancel()
+                            smoothJumpJob = launch {
+                                displayedProgress.snapTo(currentProgress)
+                                directScrollProgress.floatValue = -1f
+                                displayedProgress.animateTo(
+                                    targetValue = targetProgress,
+                                    animationSpec = tween(
+                                        durationMillis = 70,
+                                        easing = FastOutSlowInEasing
+                                    )
                                 )
-                            )
+                            }
                         } else {
-                            displayedProgress.snapTo(targetProgress)
+                            smoothJumpJob?.cancel()
+                            directScrollProgress.floatValue = targetProgress
                         }
                     }
                 }
@@ -431,7 +451,7 @@ fun ExpressiveScrollBar(
             if (!isDragging) return@LaunchedEffect
             snapshotFlow { dragProgress }.collect { progress ->
                 if (progress >= 0f) {
-                    displayedProgress.snapTo(progress)
+                    directScrollProgress.floatValue = progress
                     hasSyncedDisplayedProgress = true
                 }
             }
@@ -511,7 +531,7 @@ fun ExpressiveScrollBar(
                             val scrollableHeight = stats.scrollableHeight
                             val handleHeightPx = with(density) { minHeight.toPx() }
 
-                            val visualProgress = displayedProgress.value
+                            val visualProgress = currentDisplayProgress()
                             val handleY = visualProgress * scrollableHeight
 
                             val isTouchOnHandle = offset.y >= handleY && offset.y <= (handleY + handleHeightPx)
@@ -558,8 +578,7 @@ fun ExpressiveScrollBar(
             // The canvas draws the bar at the right edge; the icon and label below mirror themselves.
             val canvasScaleX = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
             Canvas(modifier = Modifier.fillMaxSize().scale(scaleX = canvasScaleX, scaleY = 1f)) {
-                val visualProgress = displayedProgress.value
-                val displayProgress = if (isDragging && dragProgress >= 0f) dragProgress else visualProgress
+                val displayProgress = currentDisplayProgress()
                 val handleY = displayProgress * scrollableHeightPx
 
                 val trackStrokeWidth = thickness.toPx()
@@ -615,8 +634,7 @@ fun ExpressiveScrollBar(
                Box(
                    modifier = Modifier
                        .offset {
-                           val visualProgress = displayedProgress.value
-                           val displayProgress = if (isDragging && dragProgress >= 0f) dragProgress else visualProgress
+                           val displayProgress = currentDisplayProgress()
                            val handleY = displayProgress * scrollableHeightPx
                            
                            val iconSizePx = with(density) { 24.dp.toPx() }
@@ -660,8 +678,7 @@ fun ExpressiveScrollBar(
                 Box(
                     modifier = Modifier
                         .offset {
-                            val visualProgress = displayedProgress.value
-                            val displayProgress = if (isDragging && dragProgress >= 0f) dragProgress else visualProgress
+                            val displayProgress = currentDisplayProgress()
                             val handleY = displayProgress * scrollableHeightPx
                             val dragLabelSizePx = with(density) { dragLabelSize.toPx() }
                             val dragLabelGapPx = with(density) { dragLabelGap.toPx() }
@@ -690,7 +707,7 @@ fun ExpressiveScrollBar(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
-                                val progress = if (isDragging && dragProgress >= 0f) dragProgress else displayedProgress.value
+                                val progress = currentDisplayProgress()
                                 rotationZ = progress * 270f
                                 shadowElevation = 4.dp.toPx()
                                 shape = burstShape

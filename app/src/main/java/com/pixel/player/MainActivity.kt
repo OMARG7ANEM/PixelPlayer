@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.LinearWavyProgressIndicator
@@ -226,8 +227,9 @@ private const val SYSTEM_SPLASH_HANDOFF_MS = 150L
 /** Blur radius, in pixels, behind the fully expanded player when player expansion blur is on. */
 private const val PlayerExpansionBlurMaxPx = 120f
 
-/** The mini player stays this narrow, centred, next to a navigation rail. */
+/** The mini player stays compact and centred next to a navigation rail; slightly wider on expanded tablets. */
 private val MiniPlayerMaxWidth = 460.dp
+private val MiniPlayerExpandedMaxWidth = 520.dp
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @AndroidEntryPoint
@@ -280,6 +282,7 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         super.onCreate(savedInstanceState)
+        enableHighRefreshRate()
 
         // Recents shows this task with MainActivity's (default) icon; match the chosen one.
         lifecycleScope.launch { appIconSwitcher.get().current().showInRecents(this@MainActivity) }
@@ -515,6 +518,34 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Unlocks the display's peak refresh rate (e.g. 120/144 Hz on tablets and flagship phones)
+     * without changing physical resolution, and opts into Android 15+ touch frame-rate boost so
+     * OEM ROMs like Xiaomi HyperOS don't throttle scrolling and sheet animations to 60 Hz.
+     */
+    private fun enableHighRefreshRate() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                window.frameRateBoostOnTouchEnabled = true
+            }
+            val currentDisplay = display ?: return
+            val activeMode = currentDisplay.mode
+            val bestMode = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == activeMode.physicalWidth &&
+                        it.physicalHeight == activeMode.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate }
+            if (bestMode != null && bestMode.refreshRate > activeMode.refreshRate) {
+                val params = window.attributes
+                if (params.preferredDisplayModeId != bestMode.modeId) {
+                    params.preferredDisplayModeId = bestMode.modeId
+                    window.attributes = params
+                }
+            }
+        }
+    }
+
+    /**
      * On Android 12 and 12L core-splashscreen gives the window the bar colors and icons of the XML
      * theme, both when the system splash exits and when its view is removed.
      */
@@ -680,12 +711,15 @@ class MainActivity : ComponentActivity() {
             if (hasPersistablePermission) {
                 val takeFlags = intent.flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (takeFlags != 0) {
-                    try {
-                        contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (securityException: SecurityException) {
-                        Timber.tag("MainActivity").w(securityException, "Unable to persist URI permission for $uri")
-                    } catch (illegalArgumentException: IllegalArgumentException) {
-                        Timber.tag("MainActivity").w(illegalArgumentException, "Persistable URI permission not granted for $uri")
+                    val resolver = contentResolver
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        try {
+                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        } catch (securityException: SecurityException) {
+                            Timber.tag("MainActivity").w(securityException, "Unable to persist URI permission for $uri")
+                        } catch (illegalArgumentException: IllegalArgumentException) {
+                            Timber.tag("MainActivity").w(illegalArgumentException, "Persistable URI permission not granted for $uri")
+                        }
                     }
                 }
             }
@@ -820,6 +854,9 @@ class MainActivity : ComponentActivity() {
         val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
         val useNavigationRail =
             windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+        val isExpandedWidth =
+            windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
+        val miniPlayerMaxWidth = if (isExpandedWidth) MiniPlayerExpandedMaxWidth else MiniPlayerMaxWidth
 
         val routesWithHiddenNavigationBar = remember {
             setOf(
@@ -1045,11 +1082,12 @@ class MainActivity : ComponentActivity() {
                 // Read only in the draw and layer phases below, so a drag or back gesture never
                 // recomposes this tree.
                 val playerSheetState = playerViewModel.sheetState.collectAsStateWithLifecycle()
-                // 2px steps: the blur effect is rebuilt only when the radius crosses a step.
+                // 4px steps: halves RenderEffect rebuilds across 0..120px while remaining 1px-smooth
+                // after adaptive downscaling on 3K+ tablets.
                 val expansionBlurRadiusPx = remember(playerViewModel) {
                     derivedStateOf {
                         val fraction = playerViewModel.playerContentExpansionFraction.value
-                        (fraction * PlayerExpansionBlurMaxPx / 2f).roundToInt() * 2f
+                        (fraction * PlayerExpansionBlurMaxPx / 4f).roundToInt() * 4f
                     }
                 }
                 val playerFullyCoversContent = remember(playerViewModel, playerSheetState) {
@@ -1166,6 +1204,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             DismissUndoBar(
                                 modifier = Modifier
+                                    .widthIn(max = miniPlayerMaxWidth)
                                     .fillMaxWidth()
                                     .height(MiniPlayerHeight)
                                     .padding(horizontal = 14.dp),
@@ -1240,12 +1279,13 @@ class MainActivity : ComponentActivity() {
                     useNavigationRail,
                     containerWidth,
                     animatedRailOffset,
+                    miniPlayerMaxWidth,
                     navBarStyle,
                     horizontalPadding
                 ) {
                     {
                         if (useNavigationRail) {
-                            maxOf(12.dp, (containerWidth - animatedRailOffset.value - MiniPlayerMaxWidth) / 2)
+                            maxOf(12.dp, (containerWidth - animatedRailOffset.value - miniPlayerMaxWidth) / 2)
                         } else {
                             collapsedCardSidePadding(navBarStyle, horizontalPadding)
                         }
@@ -1439,7 +1479,9 @@ class MainActivity : ComponentActivity() {
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(horizontal = 32.dp)
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .padding(horizontal = 32.dp)
             ) {
                 if (!syncProgress.hasProgress && !isSaving) {
                     CircularWavyProgressIndicator()

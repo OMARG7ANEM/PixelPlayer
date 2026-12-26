@@ -87,9 +87,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pixel.player.presentation.screens.ExcludedDirectoriesScreen
+import com.pixel.player.presentation.components.HomeContentMaxWidth
+import com.pixel.player.presentation.components.ProvideScreenSideMargins
 import com.pixel.player.presentation.components.ScreenWrapper
 import com.pixel.player.presentation.components.SettingsContentMaxWidth
 import com.pixel.player.presentation.components.SongListMaxWidth
+import com.pixel.player.presentation.components.StatsContentMaxWidth
 import com.pixel.player.presentation.components.ShimmerHost
 import com.pixel.player.presentation.settings.search.ProvideSettingsHighlight
 import com.pixel.player.presentation.utils.rememberSystemAnimationsEnabled
@@ -147,32 +150,38 @@ fun AppNavigation(
             composable(Screen.Home.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     Box(modifier = mainTabModifier) {
-                        HomeScreen(
-                            navController = navController,
-                            paddingValuesParent = paddingValues,
-                            playerViewModel = playerViewModel,
-                            onOpenSidebar = onOpenSidebar
-                        )
+                        ProvideScreenSideMargins(maxContentWidth = HomeContentMaxWidth) {
+                            HomeScreen(
+                                navController = navController,
+                                paddingValuesParent = paddingValues,
+                                playerViewModel = playerViewModel,
+                                onOpenSidebar = onOpenSidebar
+                            )
+                        }
                     }
                 }
             }
             composable(Screen.Search.route) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     Box(modifier = mainTabModifier) {
-                        SearchScreen(
-                            paddingValues = paddingValues,
-                            playerViewModel = playerViewModel,
-                            navController = navController,
-                            onSearchBarActiveChange = onSearchBarActiveChange
-                        )
+                        ProvideScreenSideMargins(maxContentWidth = SongListMaxWidth) {
+                            SearchScreen(
+                                paddingValues = paddingValues,
+                                playerViewModel = playerViewModel,
+                                navController = navController,
+                                onSearchBarActiveChange = onSearchBarActiveChange
+                            )
+                        }
                     }
                 }
             }
             composable(Screen.Library.route) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     Box(modifier = mainTabModifier) {
-                        ShimmerHost {
-                            LibraryScreen(navController = navController, playerViewModel = playerViewModel)
+                        ProvideScreenSideMargins(maxContentWidth = SongListMaxWidth) {
+                            ShimmerHost {
+                                LibraryScreen(navController = navController, playerViewModel = playerViewModel)
+                            }
                         }
                     }
                 }
@@ -317,7 +326,7 @@ fun AppNavigation(
                     navArgument(StatsViewModel.RANGE_ARG) { type = NavType.StringType; nullable = true; defaultValue = null }
                 )
             ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = StatsContentMaxWidth) {
                     StatsScreen(
                         navController = navController,
                         playerViewModel = playerViewModel

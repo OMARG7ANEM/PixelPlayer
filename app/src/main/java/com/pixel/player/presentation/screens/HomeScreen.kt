@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -122,6 +123,7 @@ import com.pixel.player.presentation.components.RecentlyPlayedSongOptionsSheet
 import com.pixel.player.presentation.components.SmartImage
 import com.pixel.player.presentation.components.StatsOverviewCard
 import com.pixel.player.presentation.components.resolveMainScreenBottomGradientHeight
+import com.pixel.player.presentation.components.screenContentPadding
 import com.pixel.player.presentation.model.RecentlyPlayedSongUiModel
 import com.pixel.player.presentation.model.collectRecentlyPlayedSongIds
 import com.pixel.player.presentation.model.mapRecentlyPlayedSongs
@@ -308,6 +310,7 @@ fun HomeScreen(
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val windowSizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     val useNavigationRail = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+    val isExpandedWidth = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND)
     val yourMixSideBySide = homeCollageSideBySide(homeWindowWidth(), useNavigationRail)
     val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
 
@@ -434,7 +437,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(MaterialTheme.colorScheme.background),
-                contentPadding = PaddingValues(
+                contentPadding = screenContentPadding(
                     top = innerPadding.calculateTopPadding(),
                     bottom = paddingValuesParent.calculateBottomPadding()
                             + 38.dp + bottomPadding
@@ -483,9 +486,14 @@ fun HomeScreen(
                                     }
                                 )
                             }
-                            Box(modifier = Modifier.weight(HomeCollageWideWeight)) {
+                            Box(
+                                modifier = Modifier.weight(HomeCollageWideWeight),
+                                contentAlignment = Alignment.Center
+                            ) {
                                 YourMixCollage(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .widthIn(max = 560.dp)
+                                        .fillMaxWidth(),
                                     songs = yourMixSongs,
                                     sideBySide = true,
                                     pattern = collagePattern,
@@ -587,7 +595,7 @@ fun HomeScreen(
                     }
                 }
 
-                if (useNavigationRail && dailyMixSongs.isNotEmpty()) {
+                if (isExpandedWidth && dailyMixSongs.isNotEmpty()) {
                     if (recentlyPlayedSongs.size >= RecentlyPlayedSectionMinSongsToShow) {
                         item(
                             key = "recently_played_section",

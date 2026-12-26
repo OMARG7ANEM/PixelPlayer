@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   changes:
+    if: github.repository == 'PixelPlayerHQ/PixelPlayer'
     runs-on: blacksmith-2vcpu-ubuntu-2604
     outputs:
       current-sha: ${{ steps.nightly-changes.outputs.current-sha }}

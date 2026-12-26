@@ -111,6 +111,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -1807,6 +1809,8 @@ fun QueuePlaylistSongItem(
     val isSwiping by remember(dismissOffsetAnimatable) {
         derivedStateOf { dismissOffsetAnimatable.value < -0.5f }
     }
+    val cardShapeCache = remember { QueueRowShapeCache() }
+    val artShapeCache = remember { QueueRowShapeCache() }
 
     Box(
         modifier = modifier
@@ -1832,7 +1836,7 @@ fun QueuePlaylistSongItem(
                     // The spring overshoots, and a negative radius throws.
                     val top = topCorner.value.coerceAtLeast(0.dp)
                     val bottom = bottomCorner.value.coerceAtLeast(0.dp)
-                    shape = RoundedCornerShape(topStart = top, topEnd = top, bottomEnd = bottom, bottomStart = bottom)
+                    shape = cardShapeCache.get(top, bottom)
                     clip = true
                     shadowElevation = elevation.value.coerceAtLeast(0.dp).toPx()
                 }
@@ -1891,7 +1895,8 @@ fun QueuePlaylistSongItem(
                         modifier = Modifier
                             .size(42.dp)
                             .graphicsLayer {
-                                shape = RoundedCornerShape(artCorner.value.coerceAtLeast(0.dp))
+                                val corner = artCorner.value.coerceAtLeast(0.dp)
+                                shape = artShapeCache.get(corner, corner)
                                 clip = true
                             },
                         contentScale = ContentScale.Crop,
@@ -2035,5 +2040,26 @@ fun QueuePlaylistSongItem(
                 }
             }
         }
+    }
+}
+
+/** Caches RoundedCornerShape instances across graphicsLayer draws when corner radii haven't changed. */
+private class QueueRowShapeCache {
+    private var lastTop: Dp = Dp.Unspecified
+    private var lastBottom: Dp = Dp.Unspecified
+    private var cached: Shape = RectangleShape
+
+    fun get(top: Dp, bottom: Dp): Shape {
+        if (top != lastTop || bottom != lastBottom) {
+            lastTop = top
+            lastBottom = bottom
+            cached = RoundedCornerShape(
+                topStart = top,
+                topEnd = top,
+                bottomEnd = bottom,
+                bottomStart = bottom
+            )
+        }
+        return cached
     }
 }

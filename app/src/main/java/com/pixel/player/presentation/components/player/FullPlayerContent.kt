@@ -905,16 +905,17 @@ fun FullPlayerContent(
                     navigationIcon = {
                         Box(
                             modifier = Modifier
-                                .width(56.dp)
-                                .height(42.dp),
-                            contentAlignment = Alignment.CenterEnd
+                                .padding(start = 8.dp)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onCollapse),
+                            contentAlignment = Alignment.Center
                         ) {
                             Box(
                                 modifier = Modifier
                                     .size(42.dp)
                                     .clip(CircleShape)
-                                    .background(playerOnAccentColor.copy(alpha = 0.7f))
-                                    .clickable(onClick = onCollapse),
+                                    .background(playerOnAccentColor.copy(alpha = 0.7f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -951,9 +952,8 @@ fun FullPlayerContent(
                             if (canBookmark) {
                                 Box(
                                     modifier = Modifier
-                                        .size(actionSize)
+                                        .size(48.dp)
                                         .clip(CircleShape)
-                                        .background(playerOnAccentColor.copy(alpha = 0.7f))
                                         .clickable {
                                             val positionMs = currentPositionProvider()
                                             bookmarkDraft = BookmarkDraft.of(
@@ -968,11 +968,19 @@ fun FullPlayerContent(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bookmark,
-                                        contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
-                                        tint = playerAccentColor
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(actionSize)
+                                            .clip(CircleShape)
+                                            .background(playerOnAccentColor.copy(alpha = 0.7f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bookmark,
+                                            contentDescription = stringResource(R.string.audio_bookmarks_cd_add),
+                                            tint = playerAccentColor
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1272,7 +1280,11 @@ private fun FullPlayerAlbumCoverSection(
                     ?.let { (it().toDp() - CoverVerticalPadding * 2) * coverHeightFraction }
                     ?: maxCarouselHeight
                 val presentHeight = minOf(room.widthPx().toDp() * pageWidthFraction, presentMaxHeight)
-                val scale = presentHeight / carouselHeight
+                val scale = if (carouselHeight > 0.dp) {
+                    (presentHeight / carouselHeight).coerceAtLeast(0f)
+                } else {
+                    1f
+                }
                 scaleX = scale
                 scaleY = scale
             }
@@ -1766,7 +1778,9 @@ private fun FullPlayerPortraitContent(
         albumCoverSection(Modifier.weight(1f, fill = false), null)
 
         Column(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Box(Modifier.align(Alignment.Start)) {
@@ -1775,7 +1789,14 @@ private fun FullPlayerPortraitContent(
             playerProgressSection()
         }
 
-        controlsSection()
+        Box(
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            controlsSection()
+        }
     }
 }
 
@@ -1970,7 +1991,11 @@ private fun CoverBesideControlsContent(
     Layout(
         content = {
             Box(contentAlignment = Alignment.Center) { albumCoverSection(Modifier, room) }
-            InfoAndControls(songMetadataSection, playerProgressSection, controlsSection)
+            Box(contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()) {
+                    InfoAndControls(songMetadataSection, playerProgressSection, controlsSection)
+                }
+            }
         },
         modifier = Modifier
             .fillMaxSize()
@@ -1980,10 +2005,10 @@ private fun CoverBesideControlsContent(
         val controls = controlsMeasurable.measure(
             Constraints(minWidth = columnWidthPx, maxWidth = columnWidthPx, maxHeight = height)
         )
-        val heightAboveControls = height - controls.height
+        val heightAboveControls = (height - controls.height).coerceAtLeast(0)
         closedCoverHeightPx = height.toFloat()
         openCoverHeightPx = heightAboveControls.toFloat()
-        val coverHeight = if (isPaneOpen) heightAboveControls else height
+        val coverHeight = (if (isPaneOpen) heightAboveControls else height).coerceAtLeast(0)
         val cover = coverMeasurable.measure(Constraints.fixed(columnWidthPx, coverHeight))
 
         layout(constraints.maxWidth, height) {
@@ -2480,6 +2505,13 @@ private fun DelayedContent(
     placeholder: @Composable () -> Unit,
     content: @Composable () -> Unit
 ) {
+    if (!shouldDelay) {
+        Box(modifier = sharedBoundsModifier) {
+            content()
+        }
+        return
+    }
+
     val appearThreshold = delayAppearThreshold.coerceIn(0f, 1f)
     val closeThreshold = delayCloseThreshold.coerceIn(0f, 1f)
 

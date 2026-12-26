@@ -34,6 +34,10 @@ val enableAbiSplits = providers.gradleProperty("pixelplayer.enableAbiSplits")
     .getOrElse("true")
     .toBoolean()
 
+val includeUniversalApk = providers.gradleProperty("pixelplayer.includeUniversalApk")
+    .getOrElse("false")
+    .toBoolean()
+
 val enableComposeCompilerReports = providers.gradleProperty("pixelplayer.enableComposeCompilerReports")
     .getOrElse("false")
     .toBoolean()
@@ -113,6 +117,11 @@ android {
                 storePassword = checkNotNull(keystoreProperties.getProperty("storePassword"))
                 keyAlias = checkNotNull(keystoreProperties.getProperty("keyAlias"))
                 keyPassword = checkNotNull(keystoreProperties.getProperty("keyPassword"))
+                // Explicitly enable v1 + v2 + v3 so HyperOS / MIUI and strict OEM package
+                // verifiers never reject APKs that only carry a v3 signature from build-tools 37+.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -160,7 +169,7 @@ android {
             reset()
             if (enableAbiSplits) {
                 include("arm64-v8a", "armeabi-v7a")
-                isUniversalApk = false
+                isUniversalApk = includeUniversalApk
             }
         }
     }

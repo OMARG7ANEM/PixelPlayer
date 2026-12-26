@@ -11,11 +11,20 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 
 /**
- * Blurs the content by [radiusPx], a radius in full-resolution pixels, in a layer of half its width
- * and height, so the GPU buffers of the blur are a quarter of the size. At radius 0 there is no
- * offscreen layer and the content draws sharp at full resolution.
+ * Target upper bound for the short edge of the offscreen blur buffer.
+ * Keeps phones at 1/2 resolution (e.g. 540px on 1080p) while downscaling 3.2K tablets
+ * (e.g. 2136x3200 -> 534x800, 1/4 scale) so full-screen blur stays within a 144 Hz frame budget.
+ */
+private const val TargetBlurShortEdgePx = 540
+
+/**
+ * Blurs the content by [radiusPx], a radius in full-resolution pixels, in an adaptively downscaled
+ * offscreen layer (1/2 scale on 1080p phones, up to 1/4 scale on 3K+ tablets) so GPU fillrate and
+ * Gaussian kernel taps stay bounded on high-resolution, high-refresh-rate displays. At radius 0
+ * there is no offscreen layer and the content draws sharp at full resolution.
  *
  * The content always fills the maximum constraints, which must be bounded. It is scaled while
  * drawing only: layout, coordinates and touch handling see it at its full size.
@@ -27,15 +36,17 @@ import androidx.compose.ui.unit.Constraints
 internal fun Modifier.halfResolutionBlur(radiusPx: State<Float>): Modifier {
     val effectCache = BlurEffectCache()
     // The draw blocks read this instead of the radius. A new radius then only swaps the effect;
-    // recording the half-size layer again would make HWUI rasterise all of the content again.
+    // recording the downscaled layer again would make HWUI rasterise all of the content again.
     val isBlurred = derivedStateOf { radiusPx.value > 0f }
+    var divisor = 2
 
     return this
         .drawWithContent {
             if (isBlurred.value) {
+                val activeDivisor = divisor
                 scale(
-                    scaleX = 1f / halfSizeScale(size.width),
-                    scaleY = 1f / halfSizeScale(size.height),
+                    scaleX = 1f / downscaledFactor(size.width, activeDivisor),
+                    scaleY = 1f / downscaledFactor(size.height, activeDivisor),
                     pivot = Offset.Zero
                 ) {
                     this@drawWithContent.drawContent()
@@ -46,24 +57,35 @@ internal fun Modifier.halfResolutionBlur(radiusPx: State<Float>): Modifier {
         }
         .layout { measurable, constraints ->
             // The maximum tells the layout below the full size; without a minimum it may report
-            // half of that, which is the size of the layer between the two.
-            val halfSize = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            layout(constraints.maxWidth, constraints.maxHeight) { halfSize.place(0, 0) }
+            // the downscaled size of the layer between the two.
+            val downscaled = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+            layout(constraints.maxWidth, constraints.maxHeight) { downscaled.place(0, 0) }
         }
-        .graphicsLayer { renderEffect = effectCache.get(radiusPx.value / 2f) }
+        .graphicsLayer {
+            val rawRadius = radiusPx.value
+            val scaledRadius = if (rawRadius > 0f) {
+                (rawRadius / divisor).roundToInt().toFloat().coerceAtLeast(1f)
+            } else {
+                0f
+            }
+            renderEffect = effectCache.get(scaledRadius)
+        }
         .layout { measurable, constraints ->
-            val fullSize = measurable.measure(
-                Constraints.fixed(constraints.maxWidth, constraints.maxHeight)
-            )
-            layout(halfPx(constraints.maxWidth), halfPx(constraints.maxHeight)) {
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val activeDivisor = blurDownscaleDivisor(width, height)
+            divisor = activeDivisor
+            val fullSize = measurable.measure(Constraints.fixed(width, height))
+            layout(downscaledPx(width, activeDivisor), downscaledPx(height, activeDivisor)) {
                 fullSize.place(0, 0)
             }
         }
         .drawWithContent {
             if (isBlurred.value) {
+                val activeDivisor = divisor
                 scale(
-                    scaleX = halfSizeScale(size.width),
-                    scaleY = halfSizeScale(size.height),
+                    scaleX = downscaledFactor(size.width, activeDivisor),
+                    scaleY = downscaledFactor(size.height, activeDivisor),
                     pivot = Offset.Zero
                 ) {
                     this@drawWithContent.drawContent()
@@ -76,7 +98,15 @@ internal fun Modifier.halfResolutionBlur(radiusPx: State<Float>): Modifier {
         .graphicsLayer { }
 }
 
-private fun halfPx(fullPx: Int): Int = (fullPx + 1) / 2
+private fun blurDownscaleDivisor(widthPx: Int, heightPx: Int): Int {
+    val shortEdge = minOf(widthPx, heightPx)
+    if (shortEdge <= 0) return 2
+    return ((shortEdge + TargetBlurShortEdgePx - 1) / TargetBlurShortEdgePx).coerceIn(2, 4)
+}
 
-/** Slightly above 0.5 for odd sizes, so the content fills the rounded-up layer to its last pixel. */
-private fun halfSizeScale(fullPx: Float): Float = halfPx(fullPx.toInt()) / fullPx
+private fun downscaledPx(fullPx: Int, divisor: Int): Int =
+    if (fullPx <= 0) 0 else (fullPx + divisor - 1) / divisor
+
+/** Slightly above 1/divisor for sizes not divisible by [divisor], so content fills to the last pixel. */
+private fun downscaledFactor(fullPx: Float, divisor: Int): Float =
+    if (fullPx <= 0f) 1f else downscaledPx(fullPx.toInt(), divisor) / fullPx

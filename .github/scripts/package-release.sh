@@ -27,9 +27,16 @@ for abi in arm64-v8a armeabi-v7a; do
   apk="release-apks/PixelPlayer-$version-$code-$abi.apk"
   "$tools/apksigner" sign --ks "$keystore" --ks-key-alias "$RELEASE_KEY_ALIAS" \
     --ks-pass env:RELEASE_STORE_PASSWORD --key-pass env:RELEASE_KEY_PASSWORD \
+    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
     --out "$apk" "$source"
   # "Signer #1 certificate …" up to build-tools 36, "V3.0 Signer: certificate …" since 37.
-  signers=$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+  # --min-sdk-version 24 makes apksigner verify both v2 and v3 even when minSdk >= 30.
+  verify_out=$("$tools/apksigner" verify --min-sdk-version 24 --verbose --print-certs "$apk")
+  grep -Fq "Verified using v2 scheme (APK Signature Scheme v2): true" <<< "$verify_out" ||
+    fail "$apk is missing an APK Signature Scheme v2 signature."
+  grep -Fq "Verified using v3 scheme (APK Signature Scheme v3): true" <<< "$verify_out" ||
+    fail "$apk is missing an APK Signature Scheme v3 signature."
+  signers=$(sed -n 's/^.*certificate SHA-256 digest: //p' <<< "$verify_out" | sort -u)
   [[ "$signers" == "$expected" ]] || fail "$apk is signed by '$signers', expected $expected."
   metadata=$("$tools/aapt2" dump badging "$apk")
   grep -Fq "package: name='com.pixel.player' versionCode='$code' versionName='$version'" <<< "$metadata" ||
