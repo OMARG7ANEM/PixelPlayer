@@ -172,32 +172,53 @@ jobs:
           gzip -9 -c app/build/outputs/mapping/release/mapping.txt \
             > "fork-apks/PixelPlayer-${{ steps.version.outputs.name }}-mapping.txt.gz"
 
-      - name: Upload signed APK artifacts
-        id: upload
+      - name: Upload arm64-v8a APK artifact (~27 MB, Xiaomi Pad 8 & modern phones)
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: PixelPlayer-fork-${{ steps.version.outputs.short_sha }}
-          path: fork-apks/*.apk
+          name: PixelPlayer-${{ steps.version.outputs.name }}-arm64-v8a
+          path: fork-apks/*-arm64-v8a.apk
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
 
-      - name: Publish GitHub Release (optional direct APK download)
+      - name: Upload armeabi-v7a APK artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: PixelPlayer-${{ steps.version.outputs.name }}-armeabi-v7a
+          path: fork-apks/*-armeabi-v7a.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload universal APK artifact
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.include_universal }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: PixelPlayer-${{ steps.version.outputs.name }}-universal
+          path: fork-apks/*-universal.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+      - name: Publish GitHub Release (direct single-APK download)
         if: >-
-          github.event_name == 'workflow_dispatch' &&
-          inputs.publish_release == true
+          (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/optim/')) ||
+          (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.version.outputs.name }}
         run: |
-          NOTES="Optimized fork build for Android phones and tablets (including Xiaomi Pad 8 / HyperOS 3).
-          - Signed with APK Signature Scheme v1 + v2 + v3 (fixes HyperOS package installer rejection)
-          - Verified 16 KB page alignment
-          - Download \`arm64-v8a\` for Xiaomi Pad 8 and modern 64-bit phones, or \`universal\` for any device."
+          cat <<'EOF' > release-notes.md
+          Optimized fork build for Android phones and tablets (including Xiaomi Pad 8 / Android 16 / HyperOS 3).
+
+          - **Recommended (~27 MB):** Download the `arm64-v8a.apk` directly for Xiaomi Pad 8 and modern 64-bit phones (or `universal.apk` for any Android device).
+          - **Signing & alignment:** Signed with APK Signature Scheme v1 + v2 + v3 and verified for 16 KB page alignment.
+          - **Performance & tablet UX:** High-refresh-rate unlock (120/144 Hz + touch boost), adaptive 1/4-res 3K blur, larger tablet Coil cache & fixed album prefetch, Lyrics/ScrollBar/AlbumCard/Queue recomposition fixes, instant Settings & Bookmark taps, fixed tablet rail/Home/Stats/Player/Queue layouts, and off-main-thread ANR fixes.
+          EOF
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
             --title "PixelPlayer Fork ${{ steps.version.outputs.name }}" \
-            --notes "$NOTES" \
+            --notes-file release-notes.md \
             --prerelease \
             fork-apks/*.apk fork-apks/*.txt.gz
 
