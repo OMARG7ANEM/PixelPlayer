@@ -96,7 +96,7 @@ fun rememberSmoothSliderController(
 ): SmoothSliderController {
     val clampedExternal = value.coerceIn(valueRange.start, valueRange.endInclusive)
     val state = remember(valueRange) {
-        SliderState(value = clampedExternal, steps = 0, valueRange = valueRange)
+        SliderState(clampedExternal, 0, valueRange)
     }
     val interactionSource = remember { MutableInteractionSource() }
     val scope = rememberCoroutineScope()
