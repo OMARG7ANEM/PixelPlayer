@@ -84,7 +84,7 @@ private const val AlbumGridColumns = 2
 private val AlbumGridSpacing = 6.dp
 
 /** How long an album card has to stay on screen before its colors are made. */
-private const val AlbumCardColorDelayMillis = 100L
+private const val AlbumCardColorDelayMillis = 45L
 
 /**
  * The colors of an album card. They are made only for cards that stay on screen for a moment, and

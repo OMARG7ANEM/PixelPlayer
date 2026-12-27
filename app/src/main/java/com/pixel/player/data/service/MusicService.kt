@@ -2176,15 +2176,15 @@ class MusicService : MediaLibraryService() {
         when (action) {
             PlayerActions.PLAY_PAUSE -> {
                 Util.handlePlayPauseButtonAction(player)
-                requestWidgetFullUpdate()
+                requestWidgetImmediateUpdate()
             }
             PlayerActions.NEXT -> {
                 player.seekToNext()
-                requestWidgetFullUpdate()
+                requestWidgetImmediateUpdate()
             }
             PlayerActions.PREVIOUS -> {
                 player.seekToPrevious()
-                requestWidgetFullUpdate()
+                requestWidgetImmediateUpdate()
             }
             PlayerActions.PLAY_FROM_QUEUE -> {
                 val target = intent.getStringExtra("media_id")
@@ -2193,6 +2193,7 @@ class MusicService : MediaLibraryService() {
                     player.seekTo(target, C.TIME_UNSET)
                     player.prepare()
                     player.play()
+                    requestWidgetImmediateUpdate()
                 }
             }
         }
@@ -2277,7 +2278,7 @@ class MusicService : MediaLibraryService() {
                 else -> Player.REPEAT_MODE_OFF
             }
         }
-        requestWidgetFullUpdate()
+        requestWidgetImmediateUpdate()
     }
 
     /**
@@ -3155,6 +3156,8 @@ class MusicService : MediaLibraryService() {
     private var lastAppliedMediaButtonSignature: String? = null
 
     private fun requestWidgetFullUpdate() = playerWidgets.request()
+
+    private fun requestWidgetImmediateUpdate() = playerWidgets.requestImmediate()
 
     private fun readWidgetPlayback(): WidgetPlayback {
         val sessionPlayer = mediaSession?.player ?: engine.masterPlayer

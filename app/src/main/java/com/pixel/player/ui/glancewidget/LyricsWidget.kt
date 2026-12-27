@@ -14,6 +14,7 @@ import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Column
@@ -26,8 +27,6 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import com.pixel.player.R
 import com.pixel.player.data.model.PlayerInfo
 import com.pixel.player.utils.titleLabel
@@ -75,6 +74,7 @@ private fun LyricsWidgetContent(context: Context, playerInfo: PlayerInfo, lines:
     // The player state names untitled songs in the user's language; the lines keep the raw title.
     val linesMatchSong = context.resources.titleLabel(lines.songTitle) == playerInfo.songTitle
     val roomy = size.height >= ROOMY_HEIGHT
+    val openPlayer = openPlayerAction(context)
 
     val (current, next) = when {
         isIdle -> context.getString(R.string.widget_lyrics_idle) to ""
@@ -89,46 +89,81 @@ private fun LyricsWidgetContent(context: Context, playerInfo: PlayerInfo, lines:
         .fillMaxSize()
         .roundedBackground(colors.surface, 28.dp)
         .padding(16.dp)
-        .clickable(openPlayerAction(context))
 
     if (isLyricsWidgetLow(size)) {
+        val showCover = showsLyricsCover(size)
+        val lowTextWidth = (size.width - 32.dp -
+            (if (showCover) LYRICS_COVER_SHAPE.width + 12.dp else 0.dp) - 8.dp - 40.dp)
+            .coerceAtLeast(64.dp)
         Row(modifier = surface, verticalAlignment = Alignment.CenterVertically) {
-            if (showsLyricsCover(size)) {
-                AlbumArtImage(cover = rememberCover(playerInfo), shape = LYRICS_COVER_SHAPE)
-                Spacer(GlanceModifier.width(12.dp))
+            Row(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .cornerRadius(16.dp)
+                    .clickable(
+                        onClick = openPlayer,
+                        rippleOverride = R.drawable.widget_header_ripple_16
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showCover) {
+                    AlbumArtImage(cover = rememberCover(playerInfo), shape = LYRICS_COVER_SHAPE)
+                    Spacer(GlanceModifier.width(12.dp))
+                }
+                LyricLines(
+                    current = current,
+                    next = next,
+                    maxWidthDp = lowTextWidth,
+                    modifier = GlanceModifier.defaultWeight(),
+                    gap = 2.dp,
+                    currentLines = if (size.height < 100.dp) 1 else 2
+                )
             }
-            LyricLines(
-                current = current,
-                next = next,
-                modifier = GlanceModifier.defaultWeight(),
-                gap = 2.dp,
-                currentLines = if (size.height < 100.dp) 1 else 2
-            )
             Spacer(GlanceModifier.width(8.dp))
             LyricsPlayButton(playerInfo.isPlaying)
         }
         return
     }
 
+    val headerTextWidth = (size.width - 32.dp - LYRICS_COVER_SHAPE.width - 10.dp - 8.dp - 40.dp)
+        .coerceAtLeast(64.dp)
+    val bodyTextWidth = (size.width - 32.dp).coerceAtLeast(80.dp)
+
     Column(modifier = surface) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AlbumArtImage(cover = rememberCover(playerInfo), shape = LYRICS_COVER_SHAPE)
-            Spacer(GlanceModifier.width(10.dp))
-            Column(modifier = GlanceModifier.defaultWeight()) {
-                Text(
-                    text = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) },
-                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.onSurface),
-                    maxLines = 1
-                )
-                if (playerInfo.artistName.isNotEmpty()) {
-                    Text(
-                        text = playerInfo.artistName,
-                        style = TextStyle(fontSize = 12.sp, color = colors.onSurfaceVariant),
+            Row(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .cornerRadius(16.dp)
+                    .clickable(
+                        onClick = openPlayer,
+                        rippleOverride = R.drawable.widget_header_ripple_16
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AlbumArtImage(cover = rememberCover(playerInfo), shape = LYRICS_COVER_SHAPE)
+                Spacer(GlanceModifier.width(10.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    WidgetText(
+                        text = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) },
+                        maxWidthDp = headerTextWidth,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onSurface,
                         maxLines = 1
                     )
+                    if (playerInfo.artistName.isNotEmpty()) {
+                        WidgetText(
+                            text = playerInfo.artistName,
+                            maxWidthDp = headerTextWidth,
+                            fontSize = 12.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             Spacer(GlanceModifier.width(8.dp))
@@ -140,7 +175,15 @@ private fun LyricsWidgetContent(context: Context, playerInfo: PlayerInfo, lines:
         LyricLines(
             current = current,
             next = next,
-            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
+            maxWidthDp = bodyTextWidth,
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .defaultWeight()
+                .cornerRadius(16.dp)
+                .clickable(
+                    onClick = openPlayer,
+                    rippleOverride = R.drawable.widget_header_ripple_16
+                ),
             currentSize = if (roomy) 22 else 18,
             currentLines = if (roomy) 3 else 2,
             nextSize = if (roomy) 16 else 14,
@@ -153,6 +196,7 @@ private fun LyricsWidgetContent(context: Context, playerInfo: PlayerInfo, lines:
 private fun LyricLines(
     current: String,
     next: String,
+    maxWidthDp: Dp,
     modifier: GlanceModifier,
     gap: Dp = 6.dp,
     currentSize: Int = 18,
@@ -162,20 +206,22 @@ private fun LyricLines(
 ) {
     val colors = GlanceTheme.colors
     Column(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text(
+        WidgetText(
             text = current,
-            style = TextStyle(fontSize = currentSize.sp, fontWeight = FontWeight.Bold, color = colors.onSurface),
+            maxWidthDp = maxWidthDp,
+            fontSize = currentSize.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.onSurface,
             maxLines = currentLines
         )
         if (next.isNotEmpty()) {
             Spacer(GlanceModifier.height(gap))
-            Text(
+            WidgetText(
                 text = next,
-                style = TextStyle(
-                    fontSize = nextSize.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurfaceVariant
-                ),
+                maxWidthDp = maxWidthDp,
+                fontSize = nextSize.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurfaceVariant,
                 maxLines = nextLines
             )
         }

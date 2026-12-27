@@ -233,14 +233,16 @@ internal fun shouldEnableAudioOffloadForMode(
     audioEffectsEnabled: Boolean,
     crossfadeEnabled: Boolean = false,
     abLoopActive: Boolean = false,
-    bluetoothAudioOutputActive: Boolean = false
+    bluetoothAudioOutputActive: Boolean = false,
+    hasPreferredAudioDevice: Boolean = false
 ): Boolean {
     return audioOffloadAvailableForSession &&
         audioOutputMode == AudioOutputMode.SYSTEM_DEFAULT &&
         !audioEffectsEnabled &&
         !crossfadeEnabled &&
         !abLoopActive &&
-        !bluetoothAudioOutputActive
+        !bluetoothAudioOutputActive &&
+        !hasPreferredAudioDevice
 }
 
 /**
@@ -609,7 +611,11 @@ class DualPlayerEngine @Inject constructor(
             audioEffectsEnabled = effectsNeedPcm || skipSilenceEnabled || rhythmHapticsActive,
             crossfadeEnabled = crossfadeEnabled,
             abLoopActive = _abLoopActive.value,
-            bluetoothAudioOutputActive = bluetoothAudioOutputActive
+            bluetoothAudioOutputActive = bluetoothAudioOutputActive,
+            // Keep PCM AudioTrack while the user has explicitly pinned an output (e.g. Phone
+            // Speaker with Bluetooth connected) so hardware DSP offload transitions on screen lock
+            // never momentarily route playback back to Bluetooth.
+            hasPreferredAudioDevice = preferredAudioDevice != null
         )
 
     /**
@@ -1990,6 +1996,7 @@ class DualPlayerEngine @Inject constructor(
      */
     fun setPreferredAudioDevice(device: android.media.AudioDeviceInfo?) {
         preferredAudioDevice = device
+        refreshAudioOffloadPreferences()
         if (::playerA.isInitialized) playerA.setPreferredAudioDevice(device)
         playerB?.setPreferredAudioDevice(device)
         refreshBluetoothAudioOutputState()
@@ -2024,15 +2031,18 @@ class DualPlayerEngine @Inject constructor(
         val explicitPreferred = preferredAudioDevice
         bluetoothRouteCheckJob?.cancel()
         bluetoothRouteCheckJob = scope.launch {
-            val isBluetoothActive = withContext(Dispatchers.IO) {
-                if (explicitPreferred != null) {
+            val (isBluetoothActive, preferredStillConnected) = withContext(Dispatchers.IO) {
+                val outputs = runCatching {
+                    audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                }.getOrDefault(emptyArray())
+                val btActive = if (explicitPreferred != null) {
                     isBluetoothAudioDeviceType(explicitPreferred.type)
                 } else {
-                    runCatching {
-                        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                            .any { isBluetoothAudioDeviceType(it.type) }
-                    }.getOrDefault(false)
+                    outputs.any { isBluetoothAudioDeviceType(it.type) }
                 }
+                val stillConnected = explicitPreferred != null &&
+                    outputs.any { it.id == explicitPreferred.id }
+                btActive to stillConnected
             }
             if (bluetoothAudioOutputActive != isBluetoothActive) {
                 bluetoothAudioOutputActive = isBluetoothActive
@@ -2041,6 +2051,10 @@ class DualPlayerEngine @Inject constructor(
                     isBluetoothActive
                 )
                 refreshAudioOffloadPreferences()
+            }
+            if (preferredStillConnected && preferredAudioDevice === explicitPreferred) {
+                if (::playerA.isInitialized) playerA.setPreferredAudioDevice(explicitPreferred)
+                playerB?.setPreferredAudioDevice(explicitPreferred)
             }
         }
     }

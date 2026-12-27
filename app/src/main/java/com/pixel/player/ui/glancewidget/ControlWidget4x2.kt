@@ -2,15 +2,16 @@ package com.pixel.player.ui.glancewidget
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -25,10 +26,7 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import androidx.media3.common.Player
-import com.pixel.player.MainActivity
 import com.pixel.player.R
 import com.pixel.player.data.model.PlayerInfo
 
@@ -51,38 +49,62 @@ class ControlWidget4x2 : GlanceAppWidget() {
         playerInfo: PlayerInfo,
         context: Context
     ) {
-        val metrics = controlMetrics(LocalSize.current)
+        val size = LocalSize.current
+        val metrics = controlMetrics(size)
         val colors = playerInfo.getWidgetColors()
+        val openPlayer = openPlayerAction(context)
 
+        // Outer card is intentionally NOT clickable so tapping any playback button flashes
+        // only that rounded button, never the entire card.
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .roundedBackground(colors.surface, 28.dp)
                 .padding(metrics.padding)
-                .clickable(actionStartActivity<MainActivity>())
         ) {
             if (metrics.isSingleRow) {
+                val textWidth = (size.width - metrics.padding * 2 - metrics.cover - 16.dp - (44.dp * 5 + 6.dp * 4))
+                    .coerceAtLeast(64.dp)
                 Row(modifier = GlanceModifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-                    AlbumArtImage(cover = rememberCover(playerInfo), shape = metrics.coverShape)
-                    Spacer(GlanceModifier.width(8.dp))
-                    SongText(playerInfo, colors, metrics, context, GlanceModifier.defaultWeight())
+                    Row(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .cornerRadius(16.dp)
+                            .clickable(
+                                onClick = openPlayer,
+                                rippleOverride = R.drawable.widget_header_ripple_16
+                            ),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AlbumArtImage(cover = rememberCover(playerInfo), shape = metrics.coverShape)
+                        Spacer(GlanceModifier.width(8.dp))
+                        SongText(playerInfo, colors, metrics, textWidth, context, GlanceModifier.defaultWeight())
+                    }
                     Spacer(GlanceModifier.width(8.dp))
                     Controls(playerInfo, colors, GlanceModifier) {
                         GlanceModifier.size(width = 44.dp, height = metrics.buttonHeight)
                     }
                 }
             } else {
+                val textWidth = (size.width - metrics.padding * 2 - metrics.cover - 10.dp)
+                    .coerceAtLeast(80.dp)
                 Column(
                     modifier = GlanceModifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Row(
-                        modifier = GlanceModifier.fillMaxWidth(),
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .cornerRadius(16.dp)
+                            .clickable(
+                                onClick = openPlayer,
+                                rippleOverride = R.drawable.widget_header_ripple_16
+                            ),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AlbumArtImage(cover = rememberCover(playerInfo), shape = metrics.coverShape)
-                        Spacer(GlanceModifier.width(8.dp))
-                        SongText(playerInfo, colors, metrics, context, GlanceModifier.defaultWeight())
+                        Spacer(GlanceModifier.width(10.dp))
+                        SongText(playerInfo, colors, metrics, textWidth, context, GlanceModifier.defaultWeight())
                     }
 
                     Spacer(GlanceModifier.defaultWeight())
@@ -100,26 +122,25 @@ class ControlWidget4x2 : GlanceAppWidget() {
         playerInfo: PlayerInfo,
         colors: WidgetColors,
         metrics: ControlMetrics,
+        maxWidthDp: Dp,
         context: Context,
         modifier: GlanceModifier,
     ) {
         Column(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-            Text(
+            WidgetText(
                 text = playerInfo.songTitle.ifEmpty { "PixelPlayer" },
-                style = TextStyle(
-                    fontSize = if (metrics.titleLines > 1) 16.sp else 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface
-                ),
+                maxWidthDp = maxWidthDp,
+                fontSize = if (metrics.titleLines > 1) 16.sp else 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
                 maxLines = metrics.titleLines
             )
             if (metrics.showArtist) {
-                Text(
+                WidgetText(
                     text = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) },
-                    style = TextStyle(
-                        fontSize = if (metrics.titleLines > 1) 14.sp else 12.sp,
-                        color = colors.artist
-                    ),
+                    maxWidthDp = maxWidthDp,
+                    fontSize = if (metrics.titleLines > 1) 14.sp else 12.sp,
+                    color = colors.artist,
                     maxLines = 1
                 )
             }

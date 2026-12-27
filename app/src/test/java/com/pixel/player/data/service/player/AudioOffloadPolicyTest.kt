@@ -322,4 +322,17 @@ class AudioOffloadPolicyTest {
             isBluetoothAudioDeviceType(android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
         ).isFalse()
     }
+
+    @Test
+    fun outputModePolicy_disablesOffloadWhenExplicitPreferredAudioDeviceIsPinned() {
+        assertThat(
+            shouldEnableAudioOffloadForMode(
+                audioOffloadAvailableForSession = true,
+                audioOutputMode = AudioOutputMode.SYSTEM_DEFAULT,
+                audioEffectsEnabled = false,
+                bluetoothAudioOutputActive = false,
+                hasPreferredAudioDevice = true
+            )
+        ).isFalse()
+    }
 }

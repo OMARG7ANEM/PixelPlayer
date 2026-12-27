@@ -45,14 +45,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Compute fork build version
+      - name: Compute stable build version
         id: version
         run: |
-          BASE_VERSION="$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)"
+          BASE_MAJOR_MINOR="$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2 | awk -F. '{print $1"."$2}')"
           BASE_CODE="$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)"
           SHORT_SHA="$(git rev-parse --short HEAD)"
           RUN_NUM="${GITHUB_RUN_NUMBER}"
-          VERSION_NAME="${BASE_VERSION}-fork.${RUN_NUM}.${SHORT_SHA}"
+          VERSION_NAME="${BASE_MAJOR_MINOR}.${RUN_NUM}"
           VERSION_CODE=$((BASE_CODE - 100000 + RUN_NUM))
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
@@ -100,6 +100,10 @@ jobs:
       - name: Sign APKs (v1 + v2 + v3 for Xiaomi HyperOS & Android 11-17) and verify 16KB alignment
         id: sign
         env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           FORK_KEYSTORE_B64: ${{ secrets.FORK_KEYSTORE_B64 }}
           FORK_STORE_PASSWORD: ${{ secrets.FORK_STORE_PASSWORD }}
           FORK_KEY_ALIAS: ${{ secrets.FORK_KEY_ALIAS }}
@@ -115,11 +119,16 @@ jobs:
           keystore="$keystore_dir/fork-release.jks"
           trap 'rm -rf "$keystore_dir"' EXIT
 
-          if [ -n "$FORK_KEYSTORE_B64" ] && [ -n "$FORK_STORE_PASSWORD" ] && [ -n "$FORK_KEY_ALIAS" ] && [ -n "$FORK_KEY_PASSWORD" ]; then
-            printf '%s' "$FORK_KEYSTORE_B64" | base64 -d > "$keystore"
-            STORE_PASS="$FORK_STORE_PASSWORD"
-            KEY_ALIAS="$FORK_KEY_ALIAS"
-            KEY_PASS="$FORK_KEY_PASSWORD"
+          KS_B64="${RELEASE_KEYSTORE_BASE64:-$FORK_KEYSTORE_B64}"
+          KS_STORE_PASS="${RELEASE_KEYSTORE_PASSWORD:-$FORK_STORE_PASSWORD}"
+          KS_ALIAS="${KEY_ALIAS:-$FORK_KEY_ALIAS}"
+          KS_KEY_PASS="${KEY_PASSWORD:-$FORK_KEY_PASSWORD}"
+
+          if [ -n "$KS_B64" ] && [ -n "$KS_STORE_PASS" ] && [ -n "$KS_ALIAS" ] && [ -n "$KS_KEY_PASS" ]; then
+            printf '%s' "$KS_B64" | base64 -d > "$keystore"
+            STORE_PASS="$KS_STORE_PASS"
+            KEY_ALIAS="$KS_ALIAS"
+            KEY_PASS="$KS_KEY_PASS"
             echo "persistent_key=true" >> "$GITHUB_OUTPUT"
           else
             STORE_PASS="$(openssl rand -hex 24)"
@@ -209,29 +218,29 @@ jobs:
           TAG: v${{ steps.version.outputs.name }}
         run: |
           cat <<'EOF' > release-notes.md
-          Optimized fork build for Android phones and tablets (including Xiaomi Pad 8 / Android 16 / HyperOS 3).
+          Stable optimized build for Android phones and tablets (including Xiaomi Pad 8 / Android 16 / HyperOS 3).
 
           - **Recommended (~27 MB):** Download the `arm64-v8a.apk` directly for Xiaomi Pad 8 and modern 64-bit phones (or `universal.apk` for any Android device).
-          - **Signing & alignment:** Signed with APK Signature Scheme v1 + v2 + v3 and verified for 16 KB page alignment.
-          - **Performance & tablet UX:** High-refresh-rate unlock (120/144 Hz + touch boost), adaptive 1/4-res 3K blur, larger tablet Coil cache & fixed album prefetch, Lyrics/ScrollBar/AlbumCard/Queue recomposition fixes, instant Settings & Bookmark taps, fixed tablet rail/Home/Stats/Player/Queue layouts, and off-main-thread ANR fixes.
+          - **Signing & alignment:** Signed with your persistent personal release keystore (APK Signature Scheme v1 + v2 + v3) and verified for 16 KB page alignment for seamless in-place updates.
+          - **Highlights:** Instant Library tab switching (zero click lockout), crystal-clear Arabic/RTL widget text & button-only ripples with instant response, speaker-vs-Bluetooth lockscreen routing fix, instant Xiaomi HyperIsland launch, zero-jump seekbar, battery-saver & LTPO optimization, and selectable Animation Speed (Relaxed / Balanced / Fast).
           EOF
           gh release create "$TAG" \
             --target "$GITHUB_SHA" \
-            --title "PixelPlayer Fork ${{ steps.version.outputs.name }}" \
+            --title "PixelPlayer Stable ${{ steps.version.outputs.name }}" \
             --notes-file release-notes.md \
-            --prerelease \
+            --latest \
             fork-apks/*.apk fork-apks/*.txt.gz
 
       - name: Write build summary
         run: |
           {
-            echo "## PixelPlayer Fork Build"
+            echo "## PixelPlayer Stable Build"
             echo
             echo "- **Version:** \`${{ steps.version.outputs.name }}\` (code \`${{ steps.version.outputs.code }}\`)"
             echo "- **Recommended APK for Xiaomi Pad 8 & modern phones:** \`PixelPlayer-${{ steps.version.outputs.name }}-arm64-v8a.apk\`"
-            echo "- **Signing:** APK Signature Scheme v1 + v2 + v3 verified"
+            echo "- **Signing:** APK Signature Scheme v1 + v2 + v3 verified (persistent key: \`${{ steps.sign.outputs.persistent_key }}\`)"
             if [ "${{ steps.sign.outputs.persistent_key }}" = "false" ]; then
               echo
-              echo "> **Tip:** This run used a temporary signing key. To update future builds in place without uninstalling, add repository secrets \`FORK_KEYSTORE_B64\`, \`FORK_STORE_PASSWORD\`, \`FORK_KEY_ALIAS\`, and \`FORK_KEY_PASSWORD\`."
+              echo "> **Tip:** This run used a temporary signing key. Add repository secrets \`RELEASE_KEYSTORE_BASE64\`, \`RELEASE_KEYSTORE_PASSWORD\`, \`KEY_ALIAS\`, and \`KEY_PASSWORD\`."
             fi
           } >> "$GITHUB_STEP_SUMMARY"

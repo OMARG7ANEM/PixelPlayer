@@ -59,13 +59,15 @@ class AudioOutputStateHolder @Inject constructor(
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
             // A chosen output that goes away (headphones unplugged, BT off) hands playback
-            // back to the system route instead of pointing at a dead device. One Android now
-            // routes to by itself no longer needs the choice either, which would keep playback
-            // there when headphones are connected again. Not checked for added devices:
-            // registering the callback reports the ones already connected as added.
+            // back to the system route instead of pointing at a dead device. Once all other
+            // outputs are gone so only the chosen output remains, clear the pin so future
+            // headphones take over automatically. Do NOT clear on transient systemMediaRoute()
+            // blips while another output (e.g. Bluetooth) is still connected during screen lock.
             val devices = mediaOutputs()
             val preferred = devices.firstOrNull { it.id == preferredDeviceId }
-            if (preferred == null || isSystemRoute(preferred, devices)) clearPreferredDevice()
+            if (preferred == null || devices.all { sameEndpoint(it, preferred) }) {
+                clearPreferredDevice()
+            }
             refresh()
         }
     }

@@ -83,6 +83,18 @@ internal class PlayerWidgetUpdater(
         }
     }
 
+    /**
+     * Immediate zero-debounce refresh for direct user widget button taps (Play/Pause, Next,
+     * Previous, Shuffle, Repeat, Favorite) so the widget icon reacts instantaneously.
+     */
+    fun requestImmediate() {
+        updateJob?.cancel()
+        if (isNonePlaced) return
+        updateJob = scope.launch {
+            update()
+        }
+    }
+
     /** Returns once the widgets show the player as it is now, or after [UPDATE_NOW_TIMEOUT_MS]. */
     suspend fun updateNow() {
         updateJob?.cancel()
@@ -211,8 +223,8 @@ internal class PlayerWidgetUpdater(
 
     companion object {
         private const val TAG = "PlayerWidgetUpdater"
-        const val DEBOUNCE_MS = 250L
-        const val ARTWORK_GRACE_MS = 200L
+        const val DEBOUNCE_MS = 45L
+        const val ARTWORK_GRACE_MS = 100L
         const val FAILED_ARTWORK_RETRY_MS = 30_000L
         private const val UPDATE_NOW_TIMEOUT_MS = 1_500L
 

@@ -7,10 +7,10 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -24,9 +24,6 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import com.pixel.player.MainActivity
 import com.pixel.player.R
 import com.pixel.player.data.model.PlayerInfo
 
@@ -52,50 +49,64 @@ class BarWidget4x1 : GlanceAppWidget() {
         val title = playerInfo.songTitle.ifEmpty { "PixelPlayer" }
         val artist = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) }
         val isPlaying = playerInfo.isPlaying
-        val metrics = barMetrics(LocalSize.current)
+        val size = LocalSize.current
+        val metrics = barMetrics(size)
         val colors = playerInfo.getWidgetColors()
         val controlButtonCornerRadius = 16.dp
+        val buttonCount = if (metrics.showPrevious) 3 else 2
+        val textWidth = (size.width - BarMetrics.PADDING * 2 - BarMetrics.COVER - BarMetrics.TEXT_GAP * 2 -
+            BarMetrics.BUTTON * buttonCount - BarMetrics.BUTTON_GAP * (buttonCount - 1))
+            .coerceAtLeast(48.dp)
 
         Box(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .roundedBackground(colors.surface, 28.dp)
                 .padding(horizontal = BarMetrics.PADDING, vertical = metrics.verticalPadding)
-                .clickable(actionStartActivity<MainActivity>())
         ) {
             Row(
                 modifier = GlanceModifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalAlignment = Alignment.Horizontal.Start
             ) {
-                AlbumArtImage(cover = rememberCover(playerInfo), shape = BarMetrics.COVER_SHAPE)
-
-                Spacer(GlanceModifier.width(BarMetrics.TEXT_GAP))
-
-                Column(
+                Row(
                     modifier = GlanceModifier
                         .defaultWeight()
-                        .fillMaxHeight(),
-                    verticalAlignment = Alignment.Vertical.CenterVertically
+                        .fillMaxHeight()
+                        .cornerRadius(16.dp)
+                        .clickable(
+                            onClick = openPlayerAction(context),
+                            rippleOverride = R.drawable.widget_header_ripple_16
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        style = TextStyle(
+                    AlbumArtImage(cover = rememberCover(playerInfo), shape = BarMetrics.COVER_SHAPE)
+
+                    Spacer(GlanceModifier.width(BarMetrics.TEXT_GAP))
+
+                    Column(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight(),
+                        verticalAlignment = Alignment.Vertical.CenterVertically
+                    ) {
+                        WidgetText(
+                            text = title,
+                            maxWidthDp = textWidth,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = colors.onSurface
-                        ),
-                        maxLines = 1
-                    )
-                    Spacer(GlanceModifier.height(2.dp))
-                    Text(
-                        text = artist,
-                        style = TextStyle(
+                            color = colors.onSurface,
+                            maxLines = 1
+                        )
+                        Spacer(GlanceModifier.height(2.dp))
+                        WidgetText(
+                            text = artist,
+                            maxWidthDp = textWidth,
                             fontSize = 12.sp,
-                            color = colors.artist
-                        ),
-                        maxLines = 1
-                    )
+                            color = colors.artist,
+                            maxLines = 1
+                        )
+                    }
                 }
 
                 Spacer(GlanceModifier.width(BarMetrics.TEXT_GAP))

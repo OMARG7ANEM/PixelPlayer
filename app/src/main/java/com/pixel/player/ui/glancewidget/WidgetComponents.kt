@@ -102,6 +102,12 @@ private fun shapeWithRadius(radius: Dp): Int = when {
     else -> R.drawable.widget_shape_pill
 }
 
+internal fun rippleWithRadius(radius: Dp): Int = when {
+    radius < 13.dp -> R.drawable.widget_button_ripple_10
+    radius < 22.dp -> R.drawable.widget_button_ripple_16
+    else -> R.drawable.widget_button_ripple_pill
+}
+
 /**
  * Lays [items] out from left to right in every language, like the playback buttons in the app. The
  * launcher mirrors rows when the device language, not the app's, runs from right to left.
@@ -136,7 +142,10 @@ fun WidgetIconButton(
     Box(
         modifier = modifier
             .roundedBackground(backgroundColor, cornerRadius)
-            .clickable(action),
+            .clickable(
+                onClick = action,
+                rippleOverride = rippleWithRadius(cornerRadius)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Image(

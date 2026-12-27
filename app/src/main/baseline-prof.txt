@@ -45,6 +45,7 @@ HSPLcom/pixel/player/utils/HighRefreshRateHelper**->**(**)**
 HSPLcom/pixel/player/utils/CoilBitmapLoader**->**(**)**
 HSPLcom/pixel/player/utils/PhoneOrientationPolicy**->**(**)**
 HSPLcom/pixel/player/data/preferences/AnimationSpeed**->**(**)**
+HSPLcom/pixel/player/ui/glancewidget/**->**(**)**
 
 # Shared by most screens
 HSPLcom/pixel/player/presentation/components/collage/**->**(**)**

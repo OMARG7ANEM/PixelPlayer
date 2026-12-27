@@ -14,7 +14,6 @@ import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
 import androidx.glance.action.actionParametersOf
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
@@ -37,9 +36,6 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
-import com.pixel.player.MainActivity
 import com.pixel.player.R
 import com.pixel.player.data.model.PlayerInfo
 
@@ -73,8 +69,7 @@ private fun PlayerWidgetContent(playerInfo: PlayerInfo) {
         modifier = GlanceModifier
             .fillMaxSize()
             .roundedBackground(GlanceTheme.colors.surface, surfaceRadius)
-            .padding(if (layout == PlayerWidgetLayout.STACKED) STACKED_PADDING else PLAYER_WIDGET_PADDING)
-            .clickable(actionStartActivity<MainActivity>()),
+            .padding(if (layout == PlayerWidgetLayout.STACKED) STACKED_PADDING else PLAYER_WIDGET_PADDING),
         contentAlignment = Alignment.Center
     ) {
         when (layout) {
@@ -101,7 +96,7 @@ private fun ColumnLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, butt
         modifier = GlanceModifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CurrentCover(playerInfo, covers)
+        CurrentCover(playerInfo, covers, openPlayerOnClick = true)
         Spacer(GlanceModifier.height(COLUMN_COVER_GAP))
         Column(modifier = GlanceModifier.defaultWeight().fillMaxWidth().cornerRadius(60.dp)) {
             if (buttonCount >= 3) {
@@ -125,7 +120,7 @@ private fun CoverRowLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, he
         modifier = GlanceModifier.fillMaxWidth().height(height).cornerRadius(60.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CurrentCover(playerInfo, covers)
+        CurrentCover(playerInfo, covers, openPlayerOnClick = true)
         Spacer(GlanceModifier.width(COVER_ROW_GAP))
         PlayPauseControl(rowButton(), playerInfo.isPlaying, iconSize = 26.dp, cornerRadius = 10.dp)
     }
@@ -133,20 +128,39 @@ private fun CoverRowLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, he
 
 @Composable
 private fun TextRowLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, metrics: TextRowMetrics) {
+    val context = LocalContext.current
+    val size = LocalSize.current
+    val buttonsWidth = if (metrics.showNext) ROW_BUTTON_WIDTH * 2 + ROW_BUTTON_GAP else ROW_BUTTON_WIDTH
+    val textWidth = (size.width - PLAYER_WIDGET_PADDING * 2 - metrics.cover -
+        ROW_COVER_GAP - ROW_TEXT_GAP - buttonsWidth).coerceAtLeast(64.dp)
     Row(
         modifier = GlanceModifier.fillMaxWidth().height(metrics.height).cornerRadius(60.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CurrentCover(playerInfo, covers)
-        Spacer(GlanceModifier.width(ROW_COVER_GAP))
-        Column(modifier = GlanceModifier.defaultWeight()) {
-            SongTitle(playerInfo)
-            if (playerInfo.artistName.isNotEmpty() && metrics.height >= 40.dp) {
-                Text(
-                    text = playerInfo.artistName,
-                    style = TextStyle(fontSize = 14.sp, color = GlanceTheme.colors.onSurface),
-                    maxLines = 1
-                )
+        Row(
+            modifier = GlanceModifier
+                .defaultWeight()
+                .fillMaxHeight()
+                .cornerRadius(16.dp)
+                .clickable(
+                    onClick = openPlayerAction(context),
+                    rippleOverride = R.drawable.widget_header_ripple_16
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CurrentCover(playerInfo, covers)
+            Spacer(GlanceModifier.width(ROW_COVER_GAP))
+            Column(modifier = GlanceModifier.defaultWeight()) {
+                SongTitle(playerInfo, maxWidthDp = textWidth)
+                if (playerInfo.artistName.isNotEmpty() && metrics.height >= 40.dp) {
+                    WidgetText(
+                        text = playerInfo.artistName,
+                        maxWidthDp = textWidth,
+                        fontSize = 14.sp,
+                        color = GlanceTheme.colors.onSurface,
+                        maxLines = 1
+                    )
+                }
             }
         }
         Spacer(GlanceModifier.width(ROW_TEXT_GAP))
@@ -170,7 +184,7 @@ private fun StackedLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, but
         modifier = GlanceModifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        CurrentCover(playerInfo, covers)
+        CurrentCover(playerInfo, covers, openPlayerOnClick = true)
         Spacer(GlanceModifier.height(STACKED_GAP))
         PlayPauseControl(
             modifier = GlanceModifier.fillMaxWidth().height(buttonHeight),
@@ -192,16 +206,26 @@ private fun StackedLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, but
 
 @Composable
 private fun MediumLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, textLines: Int) {
+    val context = LocalContext.current
+    val size = LocalSize.current
+    val textWidth = (size.width - PLAYER_WIDGET_PADDING * 2 - (covers.current?.width ?: 0.dp) - 12.dp)
+        .coerceAtLeast(80.dp)
     Column(modifier = GlanceModifier.fillMaxSize()) {
         Row(
-            modifier = GlanceModifier.fillMaxWidth(),
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(16.dp)
+                .clickable(
+                    onClick = openPlayerAction(context),
+                    rippleOverride = R.drawable.widget_header_ripple_16
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CurrentCover(playerInfo, covers)
             Spacer(GlanceModifier.width(12.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                SongTitle(playerInfo, maxLines = textLines)
-                SongArtist(playerInfo, maxLines = textLines)
+                SongTitle(playerInfo, maxWidthDp = textWidth, maxLines = textLines)
+                SongArtist(playerInfo, maxWidthDp = textWidth, maxLines = textLines)
             }
         }
         Spacer(GlanceModifier.height(MEDIUM_GAP))
@@ -212,16 +236,30 @@ private fun MediumLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, text
 @Composable
 private fun LargeLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes) {
     val context = LocalContext.current
+    val size = LocalSize.current
+    val textWidth = (size.width - PLAYER_WIDGET_PADDING * 2 - (covers.current?.width ?: 0.dp) - 12.dp - 4.dp - 48.dp)
+        .coerceAtLeast(80.dp)
     Column(modifier = GlanceModifier.fillMaxSize()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CurrentCover(playerInfo, covers)
-            Spacer(GlanceModifier.width(12.dp))
-            Column(modifier = GlanceModifier.defaultWeight()) {
-                SongTitle(playerInfo)
-                SongArtist(playerInfo)
+            Row(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .cornerRadius(16.dp)
+                    .clickable(
+                        onClick = openPlayerAction(context),
+                        rippleOverride = R.drawable.widget_header_ripple_16
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CurrentCover(playerInfo, covers)
+                Spacer(GlanceModifier.width(12.dp))
+                Column(modifier = GlanceModifier.defaultWeight()) {
+                    SongTitle(playerInfo, maxWidthDp = textWidth)
+                    SongArtist(playerInfo, maxWidthDp = textWidth)
+                }
             }
             Spacer(GlanceModifier.width(4.dp))
             Image(
@@ -231,7 +269,11 @@ private fun LargeLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes) {
                 contentDescription = context.getString(R.string.cd_favorite),
                 modifier = GlanceModifier
                     .size(48.dp)
-                    .clickable(playerAction(PlayerActions.FAVORITE))
+                    .cornerRadius(24.dp)
+                    .clickable(
+                        onClick = playerAction(PlayerActions.FAVORITE),
+                        rippleOverride = R.drawable.widget_button_ripple_pill
+                    )
                     .padding(12.dp),
                 colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface)
             )
@@ -243,16 +285,26 @@ private fun LargeLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes) {
 
 @Composable
 private fun QueueLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, metrics: QueueMetrics) {
+    val context = LocalContext.current
+    val size = LocalSize.current
+    val textWidth = (size.width - PLAYER_WIDGET_PADDING * 2 - (covers.current?.width ?: 0.dp) - 16.dp)
+        .coerceAtLeast(80.dp)
     Column(modifier = GlanceModifier.fillMaxSize()) {
         Row(
-            modifier = GlanceModifier.fillMaxWidth(),
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .cornerRadius(16.dp)
+                .clickable(
+                    onClick = openPlayerAction(context),
+                    rippleOverride = R.drawable.widget_header_ripple_16
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             CurrentCover(playerInfo, covers)
             Spacer(GlanceModifier.width(16.dp))
             Column(modifier = GlanceModifier.defaultWeight()) {
-                SongTitle(playerInfo, fontSize = 20, maxLines = metrics.titleLines)
-                SongArtist(playerInfo, fontSize = 16)
+                SongTitle(playerInfo, maxWidthDp = textWidth, fontSize = 20, maxLines = metrics.titleLines)
+                SongArtist(playerInfo, maxWidthDp = textWidth, fontSize = 16)
             }
         }
         Spacer(GlanceModifier.height(metrics.controlsGap))
@@ -295,13 +347,14 @@ private fun QueueCovers(playerInfo: PlayerInfo, shape: WidgetCoverShape) {
                         cover = song.albumArtUri?.let(WidgetCover::at),
                         shape = shape,
                         modifier = GlanceModifier.clickable(
-                            actionRunCallback<PlayerControlActionCallback>(
+                            onClick = actionRunCallback<PlayerControlActionCallback>(
                                 actionParametersOf(
                                     PlayerActions.key to PlayerActions.PLAY_FROM_QUEUE,
                                     PlayerActions.mediaIdKey to song.mediaId,
                                     PlayerActions.songCopyKey to songs.take(i).count { it.mediaId == song.mediaId }
                                 )
-                            )
+                            ),
+                            rippleOverride = rippleWithRadius(shape.cornerRadius)
                         )
                     )
                 } else {
@@ -317,30 +370,46 @@ private fun QueueCovers(playerInfo: PlayerInfo, shape: WidgetCoverShape) {
 }
 
 @Composable
-private fun CurrentCover(playerInfo: PlayerInfo, covers: WidgetCoverShapes) {
-    covers.current?.let { AlbumArtImage(cover = rememberCover(playerInfo), shape = it) }
+private fun CurrentCover(
+    playerInfo: PlayerInfo,
+    covers: WidgetCoverShapes,
+    openPlayerOnClick: Boolean = false
+) {
+    val context = LocalContext.current
+    covers.current?.let { shape ->
+        val modifier = if (openPlayerOnClick) {
+            GlanceModifier.clickable(
+                onClick = openPlayerAction(context),
+                rippleOverride = rippleWithRadius(shape.cornerRadius)
+            )
+        } else {
+            GlanceModifier
+        }
+        AlbumArtImage(cover = rememberCover(playerInfo), shape = shape, modifier = modifier)
+    }
 }
 
 @Composable
-private fun SongTitle(playerInfo: PlayerInfo, fontSize: Int = 16, maxLines: Int = 1) {
+private fun SongTitle(playerInfo: PlayerInfo, maxWidthDp: Dp, fontSize: Int = 16, maxLines: Int = 1) {
     val context = LocalContext.current
-    Text(
+    WidgetText(
         text = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) },
-        style = TextStyle(
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Bold,
-            color = GlanceTheme.colors.onSurface
-        ),
+        maxWidthDp = maxWidthDp,
+        fontSize = fontSize.sp,
+        fontWeight = FontWeight.Bold,
+        color = GlanceTheme.colors.onSurface,
         maxLines = maxLines
     )
 }
 
 @Composable
-private fun SongArtist(playerInfo: PlayerInfo, fontSize: Int = 13, maxLines: Int = 1) {
+private fun SongArtist(playerInfo: PlayerInfo, maxWidthDp: Dp, fontSize: Int = 13, maxLines: Int = 1) {
     val context = LocalContext.current
-    Text(
+    WidgetText(
         text = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) },
-        style = TextStyle(fontSize = fontSize.sp, color = GlanceTheme.colors.onSurface),
+        maxWidthDp = maxWidthDp,
+        fontSize = fontSize.sp,
+        color = GlanceTheme.colors.onSurface,
         maxLines = maxLines
     )
 }

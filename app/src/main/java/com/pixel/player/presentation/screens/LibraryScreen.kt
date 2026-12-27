@@ -332,6 +332,8 @@ private val folderSongSortOptions: ImmutableList<SortOption> = SortOption.FOLDER
 private val LibraryTitleAutoSize =
     TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 40.sp, stepSize = 1.sp)
 
+private val LibraryTabScrollEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
 private data class LibraryScreenPlayerProjection(
     val currentFolder: MusicFolder? = null,
     val folderSourceRootPath: String = "",
@@ -431,15 +433,18 @@ fun LibraryScreen(
             )
         }
     }
+    // Drive the selected tab pill from targetPage so tapping a tab highlights it on Frame 0
+    // with zero lag, and never waits for the pager scroll to cross the halfway point.
     val currentTabIndex by remember(pagerState, tabTitles, isCompactNavigation) {
         derivedStateOf {
             resolveTabIndex(
-                page = pagerState.currentPage,
+                page = pagerState.targetPage,
                 tabCount = tabTitles.size,
                 compactMode = isCompactNavigation
             )
         }
     }
+    var tabScrollJob by remember { mutableStateOf<Job?>(null) }
     // The pager's tab, available in this frame. currentTabId only catches up after
     // onLibraryTabSelected runs, so header actions, selection and back read this one instead.
     val visibleCurrentTabId = resolveVisibleLibraryTabId(tabTitles, currentTabIndex, fallback = currentTabId)
@@ -904,6 +909,20 @@ fun LibraryScreen(
 
     val dm = LocalPixelPlayerDarkTheme.current
     val animationSpeed = LocalAnimationSpeed.current
+    val scrollToLibraryPage: (Int) -> Unit = { targetPage ->
+        tabScrollJob?.cancel()
+        val distance = abs(targetPage - pagerState.currentPage)
+        val durationMs = animationSpeed.scaledDuration(if (distance <= 1) 185 else 220)
+        tabScrollJob = scope.launch {
+            pagerState.animateScrollToPage(
+                page = targetPage,
+                animationSpec = tween(
+                    durationMillis = durationMs,
+                    easing = LibraryTabScrollEasing
+                )
+            )
+        }
+    }
 
     val iconRotation = transition.animateFloat(
         label = "Action Button Icon Rotation",
@@ -956,15 +975,11 @@ fun LibraryScreen(
                                     showTabSwitcherSheet = true
                                 },
                                 onSwipeToNext = {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(pagerState.currentPage + 1)
-                                    }
+                                    scrollToLibraryPage(pagerState.currentPage + 1)
                                 },
                                 onSwipeToPrevious = {
-                                    scope.launch {
-                                        if (pagerState.currentPage > 0) {
-                                            pagerState.animateScrollToPage(pagerState.currentPage - 1)
-                                        }
+                                    if (pagerState.currentPage > 0) {
+                                        scrollToLibraryPage(pagerState.currentPage - 1)
                                     }
                                 }
                             )
@@ -1044,22 +1059,14 @@ fun LibraryScreen(
                                 title = tabId.storageKey,
                                 selectedIndex = currentTabIndex,
                                 onClick = {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(
-                                            page = targetPageForTabIndex(
-                                                currentPage = pagerState.currentPage,
-                                                targetTabIndex = index,
-                                                tabCount = tabTitles.size,
-                                                compactMode = isCompactNavigation
-                                            ),
-                                            animationSpec = androidx.compose.animation.core.spring(
-                                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                                                stiffness = animationSpeed.scaledStiffness(
-                                                    androidx.compose.animation.core.Spring.StiffnessMediumLow
-                                                )
-                                            )
+                                    scrollToLibraryPage(
+                                        targetPageForTabIndex(
+                                            currentPage = pagerState.currentPage,
+                                            targetTabIndex = index,
+                                            tabCount = tabTitles.size,
+                                            compactMode = isCompactNavigation
                                         )
-                                    }
+                                    )
                                 }
                             ) {
                                 Text(
@@ -1703,7 +1710,7 @@ fun LibraryScreen(
                                             }
                                             LibraryAlbumsTab(
                                                 albums = albumsLazyPagingItems,
-                                                isActivePage = pagerState.settledPage == page,
+                                                isActivePage = pagerState.targetPage == page,
                                                 playerViewModel = playerViewModel,
                                                 bottomBarHeight = bottomBarHeightDp,
                                                 isListView = playerUiState.isAlbumsListView,
@@ -1725,7 +1732,7 @@ fun LibraryScreen(
 
                                             LibraryArtistsTab(
                                                 artists = artistsLazyPagingItems,
-                                                isActivePage = pagerState.settledPage == page,
+                                                isActivePage = pagerState.targetPage == page,
                                                 findImages = libraryViewModel::findArtistImages,
                                                 playerViewModel = playerViewModel,
                                                 bottomBarHeight = bottomBarHeightDp,
@@ -2238,20 +2245,14 @@ fun LibraryScreen(
             tabs = tabTitles,
             currentIndex = currentTabIndex,
             onTabSelected = { index ->
-                scope.launch {
-                    pagerState.animateScrollToPage(
-                        page = targetPageForTabIndex(
-                            currentPage = pagerState.currentPage,
-                            targetTabIndex = index,
-                            tabCount = tabTitles.size,
-                            compactMode = isCompactNavigation
-                        ),
-                        animationSpec = androidx.compose.animation.core.spring(
-                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
-                        )
+                scrollToLibraryPage(
+                    targetPageForTabIndex(
+                        currentPage = pagerState.currentPage,
+                        targetTabIndex = index,
+                        tabCount = tabTitles.size,
+                        compactMode = isCompactNavigation
                     )
-                }
+                )
                 showTabSwitcherSheet = false
             },
             onEditClick = {

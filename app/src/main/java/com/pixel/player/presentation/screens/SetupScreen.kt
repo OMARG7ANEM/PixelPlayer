@@ -260,7 +260,10 @@ fun SetupScreen(
         scope.launch {
             val boundedPage = targetPage.coerceIn(0, pages.lastIndex)
             if (boundedPage != pagerState.currentPage) {
-                pagerState.animateScrollToPage(boundedPage)
+                pagerState.animateScrollToPage(
+                    page = boundedPage,
+                    animationSpec = tween(durationMillis = 220)
+                )
             }
         }
     }

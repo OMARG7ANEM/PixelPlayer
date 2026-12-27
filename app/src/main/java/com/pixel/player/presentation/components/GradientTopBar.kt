@@ -144,27 +144,28 @@ fun HomeGradientTopBar(
                         contentDescription = stringResource(R.string.sidebar_open)
                     )
                 }
-                FilledTonalButton(
-                    shapes = ButtonDefaults.shapes(),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    onClick = onBetaClick
-                ) {
-                    Text(
-                        text = when (BuildConfig.BUILD_TYPE) {
-                            "release" -> when (UpdateChannel.ofVersionName(BuildConfig.VERSION_NAME)) {
-                                UpdateChannel.ALPHA -> stringResource(R.string.updates_channel_alpha)
-                                UpdateChannel.STABLE -> stringResource(R.string.presentation_batch_g_topbar_build_stable)
-                            }
-                            "debug" -> stringResource(R.string.presentation_batch_g_topbar_build_debug)
-                            else -> BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
-                        },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                val isStableRelease = BuildConfig.BUILD_TYPE == "release" &&
+                    UpdateChannel.ofVersionName(BuildConfig.VERSION_NAME) == UpdateChannel.STABLE
+                if (!isStableRelease) {
+                    FilledTonalButton(
+                        shapes = ButtonDefaults.shapes(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        onClick = onBetaClick
+                    ) {
+                        Text(
+                            text = when (BuildConfig.BUILD_TYPE) {
+                                "release" -> stringResource(R.string.updates_channel_alpha)
+                                "debug" -> stringResource(R.string.presentation_batch_g_topbar_build_debug)
+                                else -> BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
+                            },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         },

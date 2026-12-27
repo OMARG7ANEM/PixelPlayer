@@ -14,6 +14,9 @@ import com.pixel.player.MainActivity
 import com.pixel.player.data.model.PlayerInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.withContext
@@ -60,14 +63,18 @@ internal class PlayerInfoWidgets(private val context: Context) : PlayerWidgetBoa
         preloadCovers(playerInfo, placed)
         PlayerInfoStateDefinition.of(context).updateData { playerInfo }
         var failure: Exception? = null
-        placed.forEach {
-            try {
-                it.entry.widget.update(context, it.id)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (e: Exception) {
-                failure = e
-            }
+        coroutineScope {
+            placed.map { widget ->
+                async {
+                    try {
+                        widget.entry.widget.update(context, widget.id)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (e: Exception) {
+                        failure = e
+                    }
+                }
+            }.awaitAll()
         }
         failure?.let { throw it }
     }
@@ -92,13 +99,15 @@ internal class PlayerInfoWidgets(private val context: Context) : PlayerWidgetBoa
                 listOfNotNull(currentRequest) + queueRequests
             }
             .distinctBy { it.key }
+            .filter { WidgetCovers.cached(it) == null }
+        if (requests.isEmpty()) return
         withTimeoutOrNull(PRELOAD_TIMEOUT_MS) {
             requests.map { WidgetCovers.preload(context, it) }.joinAll()
         }
     }
 
     private companion object {
-        const val PRELOAD_TIMEOUT_MS = 300L
+        const val PRELOAD_TIMEOUT_MS = 120L
 
         val entries = listOf(
             Entry(PixelPlayerGlanceWidget(), PixelPlayerGlanceWidgetReceiver::class.java, ::playerWidgetCovers),

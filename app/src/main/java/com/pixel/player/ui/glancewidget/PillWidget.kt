@@ -11,12 +11,14 @@ import androidx.glance.LocalSize
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxHeight
 import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
@@ -24,8 +26,6 @@ import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
-import androidx.glance.text.TextStyle
 import com.pixel.player.R
 import com.pixel.player.data.model.PlayerInfo
 
@@ -62,6 +62,9 @@ private fun PillContent(context: Context, playerInfo: PlayerInfo) {
     val pillHeight = dimensions.pillHeight
     val circle = dimensions.circleSize
     val showArtist = size.width >= WIDE_WIDTH && playerInfo.artistName.isNotEmpty()
+    val textWidth = (size.width - PILL_INSET * 2 -
+        (if (dimensions.showCover) circle + PILL_COVER_GAP else PILL_COVER_GAP) -
+        PILL_TEXT_GAP - circle).coerceAtLeast(48.dp)
 
     Box(
         modifier = GlanceModifier.fillMaxSize(),
@@ -72,33 +75,45 @@ private fun PillContent(context: Context, playerInfo: PlayerInfo) {
                 .fillMaxWidth()
                 .height(pillHeight)
                 .roundedBackground(colors.surface, pillHeight / 2)
-                .padding(PILL_INSET)
-                .clickable(openPlayerAction(context)),
+                .padding(PILL_INSET),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (dimensions.showCover) {
-                AlbumArtImage(cover = rememberCover(playerInfo), shape = dimensions.coverShape)
-            }
-            Spacer(GlanceModifier.width(PILL_COVER_GAP))
-            Column(
-                modifier = GlanceModifier.defaultWeight(),
+            Row(
+                modifier = GlanceModifier
+                    .defaultWeight()
+                    .fillMaxHeight()
+                    .cornerRadius(pillHeight / 2)
+                    .clickable(
+                        onClick = openPlayerAction(context),
+                        rippleOverride = R.drawable.widget_button_ripple_pill
+                    ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) },
-                    style = TextStyle(
+                if (dimensions.showCover) {
+                    AlbumArtImage(cover = rememberCover(playerInfo), shape = dimensions.coverShape)
+                }
+                Spacer(GlanceModifier.width(PILL_COVER_GAP))
+                Column(
+                    modifier = GlanceModifier.defaultWeight(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    WidgetText(
+                        text = playerInfo.songTitle.ifEmpty { context.getString(R.string.app_name) },
+                        maxWidthDp = textWidth,
                         fontSize = if (showArtist) 15.sp else 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = colors.onSurface
-                    ),
-                    maxLines = 1
-                )
-                if (showArtist) {
-                    Text(
-                        text = playerInfo.artistName,
-                        style = TextStyle(fontSize = 12.sp, color = colors.onSurfaceVariant),
+                        color = colors.onSurface,
                         maxLines = 1
                     )
+                    if (showArtist) {
+                        WidgetText(
+                            text = playerInfo.artistName,
+                            maxWidthDp = textWidth,
+                            fontSize = 12.sp,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
             Spacer(GlanceModifier.width(PILL_TEXT_GAP))

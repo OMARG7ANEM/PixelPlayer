@@ -7,7 +7,6 @@ import androidx.compose.ui.unit.min
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalSize
-import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.SizeMode
@@ -24,7 +23,7 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
-import com.pixel.player.MainActivity
+import com.pixel.player.R
 import com.pixel.player.data.model.PlayerInfo
 
 class GridWidget2x2 : GlanceAppWidget() {
@@ -57,9 +56,7 @@ class GridWidget2x2 : GlanceAppWidget() {
         val dynamicPlayIconSize = minSide * 0.16f
 
         Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .clickable(actionStartActivity<MainActivity>()),
+            modifier = GlanceModifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -76,7 +73,14 @@ class GridWidget2x2 : GlanceAppWidget() {
                             .defaultWeight()
                             .fillMaxWidth()
                     ) {
-                        AlbumArtImage(cover = rememberCover(playerInfo), shape = gridCoverShape(size))
+                        AlbumArtImage(
+                            cover = rememberCover(playerInfo),
+                            shape = gridCoverShape(size),
+                            modifier = GlanceModifier.clickable(
+                                onClick = openPlayerAction(context),
+                                rippleOverride = R.drawable.widget_button_ripple_16
+                            )
+                        )
 
                         Spacer(GlanceModifier.width(GRID_GAP))
 

@@ -26,6 +26,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -49,16 +50,21 @@ fun TabAnimation(
     val offsetX = remember { Animatable(0f) }
     var hasAnimatedSelectionChange by remember { mutableStateOf(false) }
 
-    val animationSpec = tween<Float>(durationMillis = 250, easing = FastOutSlowInEasing)
+    val animationSpeed = LocalAnimationSpeed.current
+    val pulseSpec = tween<Float>(
+        durationMillis = animationSpeed.scaledDuration(100),
+        easing = FastOutSlowInEasing
+    )
+    val colorDurationMs = animationSpeed.scaledDuration(140)
 
     val backgroundColor by animateColorAsState(
         targetValue = if (isSelected) selectedColor else unselectedColor,
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = tween(durationMillis = colorDurationMs),
         label = "Tab Background Color"
     )
     val contentColor by animateColorAsState(
         targetValue = if (isSelected) onSelectedColor else onUnselectedColor,
-        animationSpec = tween(durationMillis = 200),
+        animationSpec = tween(durationMillis = colorDurationMs),
         label = "Tab Content Color"
     )
 
@@ -72,8 +78,8 @@ fun TabAnimation(
 
         if (isSelected) {
             launch {
-                scale.animateTo(1.05f, animationSpec = animationSpec)
-                scale.animateTo(1f, animationSpec = animationSpec)
+                scale.animateTo(1.035f, animationSpec = pulseSpec)
+                scale.animateTo(1f, animationSpec = pulseSpec)
             }
         } else {
             scale.snapTo(1f)
@@ -83,10 +89,10 @@ fun TabAnimation(
             val distance = index - selectedIndex
             if (abs(distance) == 1) {
                 val direction = if (distance > 0) 1 else -1
-                val offsetValue = 12f * direction
+                val offsetValue = 8f * direction
                 launch {
-                    offsetX.animateTo(offsetValue, animationSpec = animationSpec)
-                    offsetX.animateTo(0f, animationSpec = animationSpec)
+                    offsetX.animateTo(offsetValue, animationSpec = pulseSpec)
+                    offsetX.animateTo(0f, animationSpec = pulseSpec)
                 }
             } else {
                 offsetX.snapTo(0f)
