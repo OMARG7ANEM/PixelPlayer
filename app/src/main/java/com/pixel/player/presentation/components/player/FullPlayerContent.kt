@@ -1202,7 +1202,7 @@ fun FullPlayerContent(
             song = song,
             isPlayingProvider = isPlayingProvider,
             currentPositionProvider = currentPositionProvider,
-            totalDuration = totalDuration,
+            totalDuration = totalDurationProvider(),
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
             onNext = onNext,

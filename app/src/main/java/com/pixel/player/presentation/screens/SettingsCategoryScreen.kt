@@ -940,6 +940,10 @@ fun SettingsCategoryScreen(
                                     var thresholdDraft by remember(uiState.longTrackMixThresholdMinutes) {
                                         mutableIntStateOf(uiState.longTrackMixThresholdMinutes)
                                     }
+                                    val thresholdValueLabel = stringResource(
+                                        R.string.setcat_long_track_threshold_value,
+                                        thresholdDraft
+                                    )
                                     SliderSettingsItem(
                                         label = stringResource(R.string.setcat_long_track_threshold_label),
                                         value = thresholdDraft.toFloat(),
@@ -951,7 +955,7 @@ fun SettingsCategoryScreen(
                                         onValueChangeFinished = {
                                             settingsViewModel.setLongTrackMixThresholdMinutes(thresholdDraft)
                                         },
-                                        valueText = stringResource(R.string.setcat_long_track_threshold_value, thresholdDraft)
+                                        valueText = { thresholdValueLabel }
                                     )
                                 }
                                 val skipOptions = mapOf(
