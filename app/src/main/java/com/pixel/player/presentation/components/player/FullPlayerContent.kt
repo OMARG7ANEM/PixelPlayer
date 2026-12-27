@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -2138,13 +2140,25 @@ private fun FullPlayerLandscapeContent(
     playerProgressSection: @Composable () -> Unit,
     controlsSection: @Composable () -> Unit
 ) {
+    // Use symmetric horizontal side padding (max of left/right cutout insets) so camera punch-holes
+    // on one side never skew the landscape player off-center, and add clean bottom clearance so the
+    // bottom action bar never touches the edge of the phone screen.
+    val layoutDirection = LocalLayoutDirection.current
+    val symmetricHorizontal = maxOf(
+        paddingValues.calculateStartPadding(layoutDirection),
+        paddingValues.calculateEndPadding(layoutDirection)
+    ) + 16.dp
+    val topPadding = paddingValues.calculateTopPadding()
+    val bottomPadding = paddingValues.calculateBottomPadding() + 14.dp
+
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(paddingValues)
             .padding(
-                horizontal = 28.dp,
-                vertical = 0.dp
+                start = symmetricHorizontal,
+                end = symmetricHorizontal,
+                top = topPadding,
+                bottom = bottomPadding
             ),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -2162,10 +2176,10 @@ private fun FullPlayerLandscapeContent(
                 .verticalScrollIfNeeded(rememberScrollState())
                 .padding(
                     horizontal = 4.dp,
-                    vertical = 8.dp
+                    vertical = 6.dp
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),

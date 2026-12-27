@@ -487,6 +487,23 @@
     <string name="presentation_batch_g_changelog_sec_whats_new">What\'s new</string>
     <string name="presentation_batch_g_changelog_sec_improvements">Improvements</string>
     <string name="presentation_batch_g_changelog_sec_under_the_hood">Under the hood</string>
+    <string-array name="presentation_batch_g_changelog_v100_whats_new">
+        <item>Integrated hardware Video Player: browse your Videos tab or open any video file directly in PixelPlayer\'s full UI with fullscreen gestures, equalizer, speed control, and continuous audio when you turn off the screen.</item>
+        <item>Full-screen Music Visualizer (Bars, Wave, Orb) powered by zero-permission PCM FFT and an always-on AMOLED Black Standby desk/nightstand mode.</item>
+        <item>Upgraded Connect Device sheet with Cast/Output tabs, live System &amp; independent App Volume slider, and one-tap Bluetooth Settings.</item>
+        <item>Continue Where You Left with the interactive "Pick up where you left off?" prompt, plus Audiobooks &amp; Long Tracks mix filtering and custom skip distances.</item>
+        <item>Selectable Relaxed, Balanced, or Fast animation speed across the app.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v100_improvements">
+        <item>Full-edge tablet layout across Library, Search, Home, and detail screens, plus symmetrically centered landscape phone player controls.</item>
+        <item>Butter-smooth 144 Hz sliders, zero pause/post-minimize seekbar jumps, and instant zero-lockout Library tabs with smooth GPU slide-fade and smart centering.</item>
+        <item>Overhauled home-screen widgets: tablet-proportioned layouts, crisp unclipped Arabic RTL text, interactive 4×3 Lyrics controls, Material 3 Expressive button morphing, and instant tap response.</item>
+        <item>Instant zero-delay launch from Xiaomi HyperIsland and fixed Bluetooth-vs-speaker routing bounce on lock screen.</item>
+    </string-array>
+    <string-array name="presentation_batch_g_changelog_v100_under_the_hood">
+        <item>Battery Saver &amp; LTPO display optimizations: zero idle wakeups, zero-polling track resume tracking, debounced batch DataStore writes, and full hardware audio offload preservation.</item>
+        <item>Stable release signed with a permanent personal keystore (v1+v2+v3, 16 KB aligned) for seamless in-place updates on Android 11–17 and Xiaomi HyperOS.</item>
+    </string-array>
     <string-array name="presentation_batch_g_changelog_v020_whats_new">
         <item>Material 3 Expressive design pass: a new motion scheme, wavy progress indicators, and shape-morphing animations throughout the app.</item>
         <item>Jellyfin servers over plain HTTP are now allowed for VPN and local-network hosts.</item>

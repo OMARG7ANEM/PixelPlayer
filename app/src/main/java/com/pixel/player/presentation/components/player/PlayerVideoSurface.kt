@@ -86,6 +86,9 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.pixel.player.R
 import com.pixel.player.data.model.Song
 import com.pixel.player.data.service.player.VideoPlaybackBridge
@@ -904,10 +907,30 @@ private fun VideoTextureHost(
 ) {
     val safeRatio = aspectRatio.coerceIn(0.35f, 3.5f)
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isScreenActive by remember {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
 
-    DisposableEffect(textureViewRef, isAttached) {
+    // Automatically detach the GPU video surface when the screen turns off or app backgrounds
+    // (ON_STOP) so ExoPlayer's audio keeps playing seamlessly as background audio with zero wasted
+    // GPU rendering, and re-attach instantly on ON_START when the screen turns back on.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> isScreenActive = true
+                Lifecycle.Event.ON_STOP -> isScreenActive = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val shouldAttachSurface = isAttached && isScreenActive
+    DisposableEffect(textureViewRef, shouldAttachSurface) {
         val tv = textureViewRef
-        if (tv != null && isAttached) {
+        if (tv != null && shouldAttachSurface) {
             VideoPlaybackBridge.pushTextureView(tv)
             onDispose { VideoPlaybackBridge.popTextureView(tv) }
         } else {

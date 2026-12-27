@@ -297,6 +297,7 @@ class UserPreferencesRepository(
         val LONG_TRACK_MIX_THRESHOLD_MINUTES = intPreferencesKey("long_track_mix_threshold_minutes")
         val SKIP_BACK_SECONDS = intPreferencesKey("skip_back_seconds")
         val SKIP_FORWARD_SECONDS = intPreferencesKey("skip_forward_seconds")
+        val LAST_SEEN_CHANGELOG_VERSION = stringPreferencesKey("last_seen_changelog_version")
         val BLUETOOTH_AUTOPLAY = booleanPreferencesKey("bluetooth_autoplay")
         val BLUETOOTH_AUTOPLAY_SOURCE = stringPreferencesKey("bluetooth_autoplay_source")
         val QS_TILE_PLAY_SOURCE = stringPreferencesKey("qs_tile_play_source")
@@ -1425,6 +1426,11 @@ class UserPreferencesRepository(
                 (preferences[PreferencesKeys.SKIP_FORWARD_SECONDS] ?: 30).coerceIn(5, 60)
             }.distinctUntilChanged()
 
+    val lastSeenChangelogVersionFlow: Flow<String?> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.LAST_SEEN_CHANGELOG_VERSION]
+            }.distinctUntilChanged()
+
     /** Saved position per media id for [continueWhereYouLeftFlow]. */
     val trackResumePositionsFlow: Flow<Map<String, Long>> =
             dataStore.data
@@ -2197,6 +2203,12 @@ class UserPreferencesRepository(
     suspend fun setSkipForwardSeconds(seconds: Int) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SKIP_FORWARD_SECONDS] = seconds.coerceIn(5, 60)
+        }
+    }
+
+    suspend fun setLastSeenChangelogVersion(versionName: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LAST_SEEN_CHANGELOG_VERSION] = versionName
         }
     }
 

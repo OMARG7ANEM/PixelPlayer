@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -176,7 +177,7 @@ private fun StandbyVisualizerContent(
 
     var mode by rememberSaveable { mutableStateOf(StandbySurfaceMode.VISUALIZER) }
     var style by rememberSaveable { mutableStateOf(VisualizerStyle.BARS) }
-    var nightDim by rememberSaveable { mutableStateOf(false) }
+    var pureBlackCanvas by rememberSaveable { mutableStateOf(false) }
     var showChrome by remember { mutableStateOf(true) }
 
     // Only keep PCM tap & disable audio offload while Visualizer mode is actually selected.
@@ -229,35 +230,34 @@ private fun StandbyVisualizerContent(
         else -> 0.dp
     }
 
-    val bgTop = if (nightDim && mode == StandbySurfaceMode.STANDBY) {
+    // 100% opaque solid/calm dark canvas so the player behind never bleeds through.
+    // Standby defaults to pure AMOLED #000000 for zero eye strain and OLED power savings;
+    // Visualizer uses a solid deep dark obsidian tint (or pure black when toggled).
+    val usePureBlack = pureBlackCanvas || mode == StandbySurfaceMode.STANDBY
+    val solidCanvasColor = if (usePureBlack) {
         Color.Black
     } else {
-        colorScheme.surfaceContainerLowest.copy(alpha = 0.96f)
+        lerp(Color(0xFF0A0C10), colorScheme.primaryContainer.copy(alpha = 1f), 0.16f)
     }
-    val bgBottom = if (nightDim && mode == StandbySurfaceMode.STANDBY) {
-        Color.Black
-    } else {
-        colorScheme.primaryContainer.copy(alpha = 0.45f)
-    }
-    val primaryAccent = if (nightDim && mode == StandbySurfaceMode.STANDBY) {
-        colorScheme.primary.copy(alpha = 0.72f)
+    val primaryAccent = if (usePureBlack && mode == StandbySurfaceMode.STANDBY) {
+        colorScheme.primary.copy(alpha = 0.82f)
     } else {
         colorScheme.primary
     }
-    val secondaryAccent = if (nightDim && mode == StandbySurfaceMode.STANDBY) {
-        colorScheme.tertiary.copy(alpha = 0.55f)
+    val secondaryAccent = if (usePureBlack && mode == StandbySurfaceMode.STANDBY) {
+        colorScheme.tertiary.copy(alpha = 0.65f)
     } else {
         colorScheme.tertiary
     }
-    val primaryText = if (nightDim && mode == StandbySurfaceMode.STANDBY) {
-        Color.White.copy(alpha = 0.72f)
+    val primaryText = if (usePureBlack && mode == StandbySurfaceMode.STANDBY) {
+        Color.White.copy(alpha = 0.86f)
     } else {
-        colorScheme.onSurface
+        Color.White.copy(alpha = 0.94f)
     }
-    val secondaryText = if (nightDim && mode == StandbySurfaceMode.STANDBY) {
-        Color.White.copy(alpha = 0.46f)
+    val secondaryText = if (usePureBlack && mode == StandbySurfaceMode.STANDBY) {
+        Color.White.copy(alpha = 0.56f)
     } else {
-        colorScheme.onSurfaceVariant
+        Color.White.copy(alpha = 0.68f)
     }
 
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -266,7 +266,7 @@ private fun StandbyVisualizerContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(bgTop, bgBottom)))
+            .background(solidCanvasColor)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -323,7 +323,7 @@ private fun StandbyVisualizerContent(
                             clockEpochMs = clockEpochMs,
                             isPlaying = isPlaying,
                             isLandscape = isLandscape,
-                            nightDim = nightDim,
+                            nightDim = usePureBlack,
                             progressFraction = progressFractionState.value,
                             displayedPositionMs = displayedPosState.value,
                             totalDuration = totalDuration,
@@ -355,7 +355,7 @@ private fun StandbyVisualizerContent(
                     // Mode Switcher Pill (Visualizer | Standby)
                     Surface(
                         shape = CircleShape,
-                        color = colorScheme.surfaceContainerHigh.copy(alpha = if (nightDim) 0.5f else 0.85f),
+                        color = Color.White.copy(alpha = 0.12f),
                     ) {
                         Row(
                             modifier = Modifier.padding(4.dp),
@@ -390,7 +390,7 @@ private fun StandbyVisualizerContent(
                         if (mode == StandbySurfaceMode.VISUALIZER) {
                             Surface(
                                 shape = CircleShape,
-                                color = colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                color = Color.White.copy(alpha = 0.12f),
                                 onClick = {
                                     val all = VisualizerStyle.entries
                                     style = all[(all.indexOf(style) + 1) % all.size]
@@ -405,18 +405,15 @@ private fun StandbyVisualizerContent(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                 )
                             }
-                        } else {
                             IconButton(
-                                onClick = { nightDim = !nightDim },
+                                onClick = { pureBlackCanvas = !pureBlackCanvas },
                                 colors = IconButtonDefaults.iconButtonColors(
-                                    containerColor = colorScheme.surfaceContainerHigh.copy(
-                                        alpha = if (nightDim) 0.55f else 0.85f
-                                    ),
+                                    containerColor = Color.White.copy(alpha = 0.12f),
                                     contentColor = primaryText
                                 )
                             ) {
                                 Icon(
-                                    imageVector = if (nightDim) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
+                                    imageVector = if (pureBlackCanvas) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
                                     contentDescription = stringResource(R.string.standby_night_dim_cd)
                                 )
                             }
@@ -425,9 +422,7 @@ private fun StandbyVisualizerContent(
                         IconButton(
                             onClick = onDismiss,
                             colors = IconButtonDefaults.iconButtonColors(
-                                containerColor = colorScheme.surfaceContainerHigh.copy(
-                                    alpha = if (nightDim) 0.55f else 0.85f
-                                ),
+                                containerColor = Color.White.copy(alpha = 0.12f),
                                 contentColor = primaryText
                             )
                         ) {

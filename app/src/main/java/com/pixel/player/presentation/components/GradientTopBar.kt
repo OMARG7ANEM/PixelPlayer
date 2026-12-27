@@ -106,6 +106,7 @@ fun HomeGradientTopBar(
     onStreamingClick: () -> Unit,
     onMenuClick: () -> Unit,
     isScrolled: Boolean = false,
+    showChangelogButton: Boolean = true,
     // The What's New dialog grows out of the changelog button and fades it while open.
     onChangelogPositioned: (LayoutCoordinates) -> Unit = {},
     changelogProgress: () -> Float = { 0f },
@@ -187,21 +188,23 @@ fun HomeGradientTopBar(
                           contentDescription = stringResource(R.string.presentation_batch_g_streaming_title)
                     )
                 }
-                FilledIconButton(
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    onClick = onMoreOptionsClick,
-                    shapes = buttonShapes,
-                    modifier = Modifier
-                        .onGloballyPositioned(onChangelogPositioned)
-                        .graphicsLayer { alpha = (1f - changelogProgress() / 0.3f).coerceIn(0f, 1f) }
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.round_newspaper_24),
-                        contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_changelog)
-                    )
+                if (showChangelogButton) {
+                    FilledIconButton(
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        onClick = onMoreOptionsClick,
+                        shapes = buttonShapes,
+                        modifier = Modifier
+                            .onGloballyPositioned(onChangelogPositioned)
+                            .graphicsLayer { alpha = (1f - changelogProgress() / 0.3f).coerceIn(0f, 1f) }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.round_newspaper_24),
+                            contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_changelog)
+                        )
+                    }
                 }
                 FilledIconButton(
                     colors = IconButtonDefaults.filledIconButtonColors(

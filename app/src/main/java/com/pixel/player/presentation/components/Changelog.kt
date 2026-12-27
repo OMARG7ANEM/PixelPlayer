@@ -54,10 +54,21 @@ internal fun List<ChangelogVersion>.releaseFor(versionName: String): ChangelogVe
     if (name.isEmpty()) return null
     firstOrNull { it.version == name }?.let { return it }
     val base = name.substringBefore('-').substringBefore('+')
-    return firstOrNull { it.version == base }
+    firstOrNull { it.version == base }?.let { return it }
+    val majorMinor = base.split('.').take(2).joinToString(".")
+    return firstOrNull { it.version == majorMinor }
 }
 
 internal fun changelogVersions(): List<ChangelogVersion> = listOf(
+    ChangelogVersion(
+        version = "1.0",
+        date = "2026-12-28",
+        sections = listOf(
+            ChangelogSection(R.string.presentation_batch_g_changelog_sec_whats_new, R.array.presentation_batch_g_changelog_v100_whats_new),
+            ChangelogSection(R.string.presentation_batch_g_changelog_sec_improvements, R.array.presentation_batch_g_changelog_v100_improvements),
+            ChangelogSection(R.string.presentation_batch_g_changelog_sec_under_the_hood, R.array.presentation_batch_g_changelog_v100_under_the_hood)
+        )
+    ),
     ChangelogVersion(
         version = "0.2.0",
         date = "2026-07-12",

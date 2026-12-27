@@ -316,6 +316,7 @@ fun HomeScreen(
 
     var showOptionsBottomSheet by remember { mutableStateOf(false) }
     var showWhatsNew by rememberSaveable { mutableStateOf(false) }
+    val hasSeenCurrentChangelog by playerViewModel.hasSeenCurrentChangelog.collectAsStateWithLifecycle()
     var changelogButtonCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var whatsNewAnchor by remember { mutableStateOf<Rect?>(null) }
     val whatsNewProgress = remember { Animatable(0f) }
@@ -427,6 +428,7 @@ fun HomeScreen(
                     },
                     onMenuClick = onOpenSidebar,
                     isScrolled = isScrolledPastThreshold.value,
+                    showChangelogButton = !hasSeenCurrentChangelog || showWhatsNew,
                     onChangelogPositioned = { changelogButtonCoordinates = it },
                     changelogProgress = { whatsNewProgress.value },
                 )
@@ -865,7 +867,10 @@ fun HomeScreen(
         anchor = whatsNewAnchor,
         openProgress = whatsNewProgress,
         updated = false,
-        onDismiss = { showWhatsNew = false },
+        onDismiss = {
+            showWhatsNew = false
+            playerViewModel.markChangelogSeen()
+        },
         onClosed = {},
     )
     if (showBetaInfoBottomSheet) {

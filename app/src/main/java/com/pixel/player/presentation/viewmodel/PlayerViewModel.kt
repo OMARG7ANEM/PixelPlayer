@@ -1484,6 +1484,20 @@ class PlayerViewModel @Inject constructor(
             initialValue = 30
         )
 
+    val hasSeenCurrentChangelog: StateFlow<Boolean> = userPreferencesRepository.lastSeenChangelogVersionFlow
+        .map { seenVersion -> seenVersion == com.pixel.player.BuildConfig.VERSION_NAME }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = false
+        )
+
+    fun markChangelogSeen() {
+        viewModelScope.launch {
+            userPreferencesRepository.setLastSeenChangelogVersion(com.pixel.player.BuildConfig.VERSION_NAME)
+        }
+    }
+
     val isSyncingStateFlow: StateFlow<Boolean> = syncManager.isSyncing
         .stateIn(
             scope = viewModelScope,

@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -83,6 +84,7 @@ import androidx.compose.ui.zIndex
 import com.pixel.player.R
 import com.pixel.player.presentation.components.CollapsibleTopBarScreen
 import com.pixel.player.presentation.components.MiniPlayerHeight
+import com.pixel.player.presentation.components.WhatsNewDialog
 import com.pixel.player.presentation.model.SettingsCategory
 import com.pixel.player.presentation.settings.search.SettingsSearchIdleContent
 import com.pixel.player.presentation.settings.search.SettingsSearchIndex
@@ -116,6 +118,8 @@ fun SettingsScreen(
     }
     val searchQuery = searchFieldValue.text
     var isSearchActive by rememberSaveable { mutableStateOf(false) }
+    var showChangelogDialog by rememberSaveable { mutableStateOf(false) }
+    val changelogProgress = remember { androidx.compose.animation.core.Animatable(0f) }
     val searchHistory by settingsViewModel.settingsSearchHistory.collectAsStateWithLifecycle()
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -237,10 +241,38 @@ fun SettingsScreen(
                         }
                     }
 
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Always-accessible Changelog / What's New entry inside Settings (even after
+                    // the Home top-bar shortcut hides itself once viewed for this version).
+                    val changelogColors = colorScheme.settingsIconColors(SettingsIconTone.PRIMARY)
+                    ExpressiveSettingsGroup {
+                        ExpressiveNavigationItem(
+                            title = stringResource(R.string.presentation_batch_g_topbar_cd_changelog),
+                            subtitle = "v${com.pixel.player.BuildConfig.VERSION_NAME}",
+                            icon = Icons.Rounded.NewReleases,
+                            colors = changelogColors,
+                            onClick = { showChangelogDialog = true },
+                            shape = settingsGroupItemShape(0, 1)
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(32.dp))
                 }
             }
         }
+
+        WhatsNewDialog(
+            open = showChangelogDialog,
+            anchor = null,
+            openProgress = changelogProgress,
+            updated = false,
+            onDismiss = {
+                showChangelogDialog = false
+                playerViewModel.markChangelogSeen()
+            },
+            onClosed = {},
+        )
 
         // Fullscreen expanded search overlay with auto-focus
         AnimatedVisibility(
