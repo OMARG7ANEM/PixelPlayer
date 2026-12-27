@@ -14,6 +14,8 @@ import android.text.format.Formatter
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDp
 import androidx.compose.animation.core.animateDpAsState
@@ -253,6 +255,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -310,6 +313,7 @@ import com.pixel.player.utils.artistLabel
 
 val ListExtraBottomGap = 30.dp
 val PlayerSheetCollapsedCornerRadius = 32.dp
+private val LibraryTabMotionEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 private const val ENABLE_FOLDERS_SOURCE_TOGGLE = true
 private const val ENABLE_FOLDERS_STORAGE_FILTER = false
 
@@ -909,13 +913,37 @@ fun LibraryScreen(
 
     val dm = LocalPixelPlayerDarkTheme.current
     val animationSpeed = LocalAnimationSpeed.current
-    // A tab tap jumps straight to its page, synchronously in the click handler:
-    // animating through the pages in between composes every one of them (full
-    // lists/grids with artwork), and even a launched scrollToPage queues behind
-    // whatever the previous switch is still doing. requestScrollToPage applies
-    // on this frame, so back-to-back taps each land immediately. Swiping slides.
+    val tabTransitionProgress = remember { Animatable(1f) }
+    var tabTransitionDirection by remember { mutableIntStateOf(0) }
+    var tabTransitionJob by remember { mutableStateOf<Job?>(null) }
+
+    // A tab tap jumps straight to its destination page synchronously via requestScrollToPage
+    // (zero intermediate-page composition and zero input blocking), then plays a pure GPU
+    // draw-phase directional slide + fade so every switch looks fluid at 144 Hz while rapid
+    // back-to-back taps register on the exact frame they land. Swiping uses native pager physics.
     val scrollToLibraryPage: (Int) -> Unit = { targetPage ->
-        pagerState.requestScrollToPage(targetPage)
+        val previousPage = pagerState.currentPage
+        if (targetPage != previousPage) {
+            val direction = if (targetPage > previousPage) 1 else -1
+            pagerState.requestScrollToPage(targetPage)
+            tabTransitionDirection = direction
+            tabTransitionJob?.cancel()
+            val durationMs = animationSpeed.scaledDuration(165)
+            tabTransitionJob = scope.launch {
+                if (durationMs <= 0) {
+                    tabTransitionProgress.snapTo(1f)
+                } else {
+                    tabTransitionProgress.snapTo(0f)
+                    tabTransitionProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = durationMs,
+                            easing = LibraryTabMotionEasing
+                        )
+                    )
+                }
+            }
+        }
     }
 
     val iconRotation = transition.animateFloat(
@@ -1031,30 +1059,67 @@ fun LibraryScreen(
                 )
                 if (!isCompactNavigation) {
                     val showTabIndicator = false
-                    // PrimaryScrollableTabRow animates its strip to center the
-                    // selected tab on every selection change. While the strip is
-                    // moving, the next tap lands on a tab that slides out from
-                    // under the finger (or is eaten stopping the scroll), so
-                    // consecutive taps feel locked out for a second or two.
-                    // Only hand the row a new index when the selected tab is not
-                    // already mostly visible (e.g. after swiping the pager to an
-                    // off-screen tab); a tapped tab is visible by definition, so
-                    // the strip stays perfectly still between taps.
+                    val layoutDirection = LocalLayoutDirection.current
+                    // We drive tab-strip centering ourselves instead of letting
+                    // PrimaryScrollableTabRow auto-scroll immediately on every tap:
+                    // - If the newly selected tab is clipped/off-screen (e.g. after a swipe
+                    //   or initial restore), center it right away.
+                    // - If the tapped tab is already fully visible, wait briefly (160 ms)
+                    //   before smoothly gliding it to center. Any rapid back-to-back tap
+                    //   cancels the pending wait so hit targets stay 100% stationary under
+                    //   the finger while tapping fast, yet still smoothly center once you land.
                     val tabRowScrollState = rememberScrollState()
                     val tabBounds = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
                     var tabRowViewportWidth by remember { mutableIntStateOf(0) }
-                    var tabRowIndex by remember { mutableIntStateOf(currentTabIndex) }
-                    LaunchedEffect(currentTabIndex, tabTitles.size) {
-                        val bounds = tabBounds[currentTabIndex]
-                        val mostlyVisible = bounds != null && tabRowViewportWidth > 0 &&
-                            minOf(bounds.first + bounds.second, tabRowScrollState.value + tabRowViewportWidth) -
-                            maxOf(bounds.first, tabRowScrollState.value) > bounds.second / 2
-                        if (!mostlyVisible) {
-                            tabRowIndex = currentTabIndex
+                    var hasCenteredInitialTab by remember { mutableStateOf(false) }
+                    val hasSelectedTabBounds = tabBounds.containsKey(currentTabIndex)
+                    LaunchedEffect(currentTabIndex, tabRowViewportWidth, tabTitles.size, hasSelectedTabBounds, layoutDirection) {
+                        val bounds = tabBounds[currentTabIndex] ?: return@LaunchedEffect
+                        if (tabRowViewportWidth <= 0) return@LaunchedEffect
+                        val maxScroll = tabRowScrollState.maxValue
+                        if (maxScroll <= 0) {
+                            hasCenteredInitialTab = true
+                            return@LaunchedEffect
+                        }
+                        val contentWidth = maxScroll + tabRowViewportWidth
+                        val tabStart = if (layoutDirection == LayoutDirection.Rtl) {
+                            contentWidth - (bounds.first + bounds.second)
+                        } else {
+                            bounds.first
+                        }
+                        val tabEnd = tabStart + bounds.second
+                        val tabCenter = tabStart + bounds.second / 2
+                        val targetScroll = (tabCenter - tabRowViewportWidth / 2).coerceIn(0, maxScroll)
+
+                        if (!hasCenteredInitialTab) {
+                            hasCenteredInitialTab = true
+                            tabRowScrollState.scrollTo(targetScroll)
+                            return@LaunchedEffect
+                        }
+                        if (kotlin.math.abs(tabRowScrollState.value - targetScroll) <= 4) {
+                            return@LaunchedEffect
+                        }
+                        val viewportStart = tabRowScrollState.value
+                        val viewportEnd = viewportStart + tabRowViewportWidth
+                        val fullyVisible = tabStart >= viewportStart && tabEnd <= viewportEnd
+                        if (fullyVisible) {
+                            delay(160L)
+                        }
+                        val scrollDurationMs = animationSpeed.scaledDuration(if (fullyVisible) 200 else 170)
+                        if (scrollDurationMs <= 0) {
+                            tabRowScrollState.scrollTo(targetScroll)
+                        } else {
+                            tabRowScrollState.animateScrollTo(
+                                value = targetScroll,
+                                animationSpec = tween(
+                                    durationMillis = scrollDurationMs,
+                                    easing = LibraryTabMotionEasing
+                                )
+                            )
                         }
                     }
                     PrimaryScrollableTabRow(
-                        selectedTabIndex = tabRowIndex.coerceIn(0, tabTitles.lastIndex.coerceAtLeast(0)),
+                        selectedTabIndex = 0,
                         modifier = Modifier.onSizeChanged { tabRowViewportWidth = it.width },
                         scrollState = tabRowScrollState,
                         containerColor = Color.Transparent,
@@ -1665,11 +1730,20 @@ fun LibraryScreen(
                             // switch saturates the main thread and queues the next
                             // tab tap. Only the tapped page composes; a swipe
                             // composes its page as it slides in.
+                            val rtlSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
                             HorizontalPager(
                                 state = pagerState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = 8.dp),
+                                    .padding(top = 8.dp)
+                                    .graphicsLayer {
+                                        val progress = tabTransitionProgress.value
+                                        if (progress < 1f && tabTransitionDirection != 0) {
+                                            val remaining = 1f - progress
+                                            translationX = tabTransitionDirection * rtlSign * 24.dp.toPx() * remaining
+                                            alpha = 0.72f + 0.28f * progress
+                                        }
+                                    },
                                 pageSpacing = 0.dp,
                                 beyondViewportPageCount = 0,
                                 key = { it }

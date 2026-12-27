@@ -131,7 +131,7 @@ class BarWidget4x1 : GlanceAppWidget() {
                                 isPlaying = isPlaying,
                                 backgroundColor = colors.playPauseBackground,
                                 iconColor = colors.playPauseIcon,
-                                cornerRadius = if (isPlaying) 16.dp else 20.dp
+                                cornerRadius = if (isPlaying) 14.dp else 24.dp
                             )
                         }
                         add {

@@ -77,7 +77,7 @@ private fun PlayerWidgetContent(playerInfo: PlayerInfo) {
                 modifier = GlanceModifier.fillMaxSize(),
                 isPlaying = playerInfo.isPlaying,
                 iconSize = 36.dp,
-                cornerRadius = 30.dp
+                cornerRadius = if (playerInfo.isPlaying) 20.dp else 60.dp
             )
             PlayerWidgetLayout.COLUMN -> ColumnLayout(playerInfo, covers, columnButtonCount(size.height))
             PlayerWidgetLayout.COVER_ROW -> CoverRowLayout(playerInfo, covers, widgetRowHeight(size.height))
@@ -103,7 +103,12 @@ private fun ColumnLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, butt
                 PreviousControl(columnButton(), iconSize = 26.dp, cornerRadius = 10.dp)
                 Spacer(GlanceModifier.height(COLUMN_BUTTON_GAP))
             }
-            PlayPauseControl(columnButton(), playerInfo.isPlaying, iconSize = 26.dp, cornerRadius = 10.dp)
+            PlayPauseControl(
+                columnButton(),
+                playerInfo.isPlaying,
+                iconSize = 26.dp,
+                cornerRadius = if (playerInfo.isPlaying) 12.dp else 24.dp
+            )
             if (buttonCount >= 2) {
                 Spacer(GlanceModifier.height(COLUMN_BUTTON_GAP))
                 NextControl(columnButton(), iconSize = 26.dp, cornerRadius = 10.dp)
@@ -122,7 +127,12 @@ private fun CoverRowLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, he
     ) {
         CurrentCover(playerInfo, covers, openPlayerOnClick = true)
         Spacer(GlanceModifier.width(COVER_ROW_GAP))
-        PlayPauseControl(rowButton(), playerInfo.isPlaying, iconSize = 26.dp, cornerRadius = 10.dp)
+        PlayPauseControl(
+            rowButton(),
+            playerInfo.isPlaying,
+            iconSize = 26.dp,
+            cornerRadius = if (playerInfo.isPlaying) 12.dp else 24.dp
+        )
     }
 }
 
@@ -169,7 +179,14 @@ private fun TextRowLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes, met
             modifier = GlanceModifier.fillMaxHeight(),
             gap = ROW_BUTTON_GAP,
             items = buildList {
-                add { PlayPauseControl(buttonModifier, playerInfo.isPlaying, iconSize = 26.dp, cornerRadius = 10.dp) }
+                add {
+                    PlayPauseControl(
+                        buttonModifier,
+                        playerInfo.isPlaying,
+                        iconSize = 26.dp,
+                        cornerRadius = if (playerInfo.isPlaying) 12.dp else 24.dp
+                    )
+                }
                 if (metrics.showNext) {
                     add { NextControl(buttonModifier, iconSize = 26.dp, cornerRadius = 10.dp) }
                 }
@@ -262,20 +279,26 @@ private fun LargeLayout(playerInfo: PlayerInfo, covers: WidgetCoverShapes) {
                 }
             }
             Spacer(GlanceModifier.width(4.dp))
-            Image(
-                provider = ImageProvider(
+            val favoriteCorner = if (playerInfo.isFavorite) 14.dp else 24.dp
+            WidgetIconButton(
+                modifier = GlanceModifier.size(44.dp),
+                action = playerAction(PlayerActions.FAVORITE),
+                backgroundColor = if (playerInfo.isFavorite) {
+                    GlanceTheme.colors.primaryContainer
+                } else {
+                    GlanceTheme.colors.surfaceVariant
+                },
+                iconColor = if (playerInfo.isFavorite) {
+                    GlanceTheme.colors.onPrimaryContainer
+                } else {
+                    GlanceTheme.colors.onSurfaceVariant
+                },
+                imageProvider = ImageProvider(
                     if (playerInfo.isFavorite) R.drawable.round_favorite_24 else R.drawable.rounded_favorite_24
                 ),
                 contentDescription = context.getString(R.string.cd_favorite),
-                modifier = GlanceModifier
-                    .size(48.dp)
-                    .cornerRadius(24.dp)
-                    .clickable(
-                        onClick = playerAction(PlayerActions.FAVORITE),
-                        rippleOverride = R.drawable.widget_button_ripple_pill
-                    )
-                    .padding(12.dp),
-                colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface)
+                iconSize = 22.dp,
+                cornerRadius = favoriteCorner
             )
         }
         Spacer(GlanceModifier.height(20.dp))

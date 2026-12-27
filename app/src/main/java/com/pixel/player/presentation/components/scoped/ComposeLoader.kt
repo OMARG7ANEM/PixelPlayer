@@ -83,6 +83,11 @@ fun rememberSmoothProgress(
     var sampledFraction by remember {
         mutableFloatStateOf(initialPosition / totalDuration.coerceAtLeast(1L).toFloat())
     }
+    // True while the smooth clock owns the visible slider (both playing and paused while
+    // visible). Drops to false ONLY when the surface is minimized or backgrounded so that
+    // Frame 0 on reopening reads the live position instead of flashing the stale pre-minimize
+    // timestamp, while tapping Pause while visible still freezes exactly at the tap point.
+    var isClockOwned by remember { mutableStateOf(isVisible && isStarted) }
     val latestPositionProvider by rememberUpdatedState(newValue = currentPositionProvider)
     val latestIsPlayingProvider by rememberUpdatedState(newValue = isPlayingProvider)
     val latestIsVisible by rememberUpdatedState(isVisible)
@@ -108,39 +113,55 @@ fun rememberSmoothProgress(
         }
 
         snapTo(lastReportedMs)
+        isClockOwned = latestIsVisible && latestIsStarted
 
         while (isActive) {
-                if (!latestIsVisible || !latestIsStarted || !latestIsPlayingProvider()) {
-                    // Freeze where the clock had extrapolated to when playback stopped.
-                    // The reported position is a stale tick from before the pause (and the
-                    // engine plays on through the pause fade), so snapping to it stepped the
-                    // bar back at the tap and then a second forward on resume. Only a real
-                    // jump — a seek, another song, a restored position — moves the resting
-                    // bar; small reported drift while paused is the fade settling.
+                if (!latestIsVisible || !latestIsStarted) {
+                    // Surface is minimized or app is backgrounded: relinquish clock ownership
+                    // so Frame 0 upon returning displays the live position immediately.
+                    isClockOwned = false
+                    snapshotFlow { latestIsVisible && latestIsStarted }.first { it }
+                    snapTo(latestPositionProvider())
+                    isClockOwned = true
+                    if (!latestIsPlayingProvider()) {
+                        continue
+                    }
+                }
+
+                if (!latestIsPlayingProvider()) {
+                    // Visible and paused: freeze where the clock extrapolated to when playback
+                    // stopped so the pause fade cannot pull the bar back or jump +1s on resume.
+                    // Only a real jump (seek, track change, restart to 0) moves the resting bar.
                     val restingReportedMs = latestPositionProvider().coerceIn(0L, safeUpperBound)
-                    if (abs(restingReportedMs - sampledPosition) >= SEEK_JUMP_THRESHOLD_MS) {
+                    if (
+                        abs(restingReportedMs - sampledPosition) >= SEEK_JUMP_THRESHOLD_MS ||
+                        (restingReportedMs == 0L && sampledPosition > 0L)
+                    ) {
                         snapTo(restingReportedMs)
                     } else {
                         exactMs = sampledPosition.toDouble()
                         lastReportedMs = restingReportedMs
                         pace = 1.0
                     }
+                    isClockOwned = true
                     val baselinePos = lastReportedMs
                     snapshotFlow {
-                        latestIsVisible &&
-                            latestIsStarted &&
-                            (latestIsPlayingProvider() ||
-                                latestPositionProvider().coerceIn(0L, safeUpperBound) != baselinePos)
+                        !latestIsVisible ||
+                            !latestIsStarted ||
+                            latestIsPlayingProvider() ||
+                            latestPositionProvider().coerceIn(0L, safeUpperBound) != baselinePos
                     }.first { it }
 
                     if (!latestIsVisible || !latestIsStarted || !latestIsPlayingProvider()) {
                         continue
                     }
-                    // Resuming: keep the frozen place and let the drift steering below
-                    // reconcile it with the player's clock, unless playback was moved
-                    // somewhere else while paused.
+                    // Resuming while still visible: keep the frozen tap position and steer
+                    // smoothly toward the player clock unless playback jumped while paused.
                     val resumeReportedMs = latestPositionProvider().coerceIn(0L, safeUpperBound)
-                    if (abs(resumeReportedMs - sampledPosition) >= SEEK_JUMP_THRESHOLD_MS) {
+                    if (
+                        abs(resumeReportedMs - sampledPosition) >= SEEK_JUMP_THRESHOLD_MS ||
+                        (resumeReportedMs == 0L && sampledPosition > 0L)
+                    ) {
                         snapTo(resumeReportedMs)
                     } else {
                         exactMs = sampledPosition.toDouble()
@@ -149,6 +170,7 @@ fun rememberSmoothProgress(
                     }
                 }
 
+                isClockOwned = true
                 var lastFrameNanos = Long.MIN_VALUE
                 var skipNextVsync = false
                 pace = 1.0
@@ -203,15 +225,28 @@ fun rememberSmoothProgress(
         }
     }
 
-    // Always the clock's own value: extrapolated per frame while playing, frozen at the
-    // pause tap while paused. Falling back to the reported position when the clock stopped
-    // showed a stale pre-pause tick, then jumped forward when polling resumed.
+    // While visible (playing OR paused), read the smooth clock's value so pause freezes right at
+    // the tap point. When returning from minimized/background (before LaunchedEffect resumes on
+    // Frame 1), read the live provider on Frame 0 so the slider never flashes an old timestamp.
     val fractionState = remember(totalDuration) {
-        derivedStateOf { sampledFraction }
+        derivedStateOf {
+            if (isClockOwned) {
+                sampledFraction
+            } else {
+                val live = latestPositionProvider().coerceIn(0L, safeUpperBound)
+                (live / safeDuration.toFloat()).coerceIn(0f, 1f)
+            }
+        }
     }
 
     val displayedPositionState = remember(totalDuration) {
-        derivedStateOf { sampledPosition.coerceIn(0L, safeUpperBound) }
+        derivedStateOf {
+            if (isClockOwned) {
+                sampledPosition.coerceIn(0L, safeUpperBound)
+            } else {
+                latestPositionProvider().coerceIn(0L, safeUpperBound)
+            }
+        }
     }
 
     return fractionState to displayedPositionState

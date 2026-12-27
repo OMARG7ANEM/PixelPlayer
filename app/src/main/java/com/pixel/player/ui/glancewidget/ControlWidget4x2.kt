@@ -154,7 +154,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
         modifier: GlanceModifier,
         buttonModifier: RowScope.() -> GlanceModifier,
     ) {
-        val cornerRadius = 16.dp
+        val navCornerRadius = 16.dp
         val isPlaying = playerInfo.isPlaying
         val isShuffleEnabled = playerInfo.isShuffleEnabled
         val isRepeating = playerInfo.repeatMode != Player.REPEAT_MODE_OFF
@@ -168,7 +168,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         modifier = buttonModifier(),
                         backgroundColor = if (isShuffleEnabled) colors.onSurface else colors.prevNextBackground,
                         iconColor = if (isShuffleEnabled) colors.surface else colors.prevNextIcon,
-                        cornerRadius = cornerRadius
+                        cornerRadius = if (isShuffleEnabled) 14.dp else 24.dp
                     )
                 },
                 {
@@ -176,7 +176,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         modifier = buttonModifier(),
                         backgroundColor = colors.prevNextBackground,
                         iconColor = colors.prevNextIcon,
-                        cornerRadius = cornerRadius
+                        cornerRadius = navCornerRadius
                     )
                 },
                 {
@@ -185,7 +185,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         isPlaying = isPlaying,
                         backgroundColor = colors.playPauseBackground,
                         iconColor = colors.playPauseIcon,
-                        cornerRadius = if (isPlaying) 16.dp else 20.dp
+                        cornerRadius = if (isPlaying) 14.dp else 24.dp
                     )
                 },
                 {
@@ -193,7 +193,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         modifier = buttonModifier(),
                         backgroundColor = colors.prevNextBackground,
                         iconColor = colors.prevNextIcon,
-                        cornerRadius = cornerRadius
+                        cornerRadius = navCornerRadius
                     )
                 },
                 {
@@ -206,7 +206,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
                             R.drawable.rounded_repeat_24
                         },
                         iconColor = if (isRepeating) colors.surface else colors.prevNextIcon,
-                        cornerRadius = cornerRadius
+                        cornerRadius = if (isRepeating) 14.dp else 24.dp
                     )
                 }
             )

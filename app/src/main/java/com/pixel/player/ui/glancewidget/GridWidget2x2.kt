@@ -91,7 +91,7 @@ class GridWidget2x2 : GlanceAppWidget() {
                             isPlaying = isPlaying,
                             backgroundColor = colors.playPauseBackground,
                             iconColor = colors.playPauseIcon,
-                            cornerRadius = itemCornerRadius,
+                            cornerRadius = if (isPlaying) 14.dp else 28.dp,
                             iconSize = dynamicPlayIconSize
                         )
                     }

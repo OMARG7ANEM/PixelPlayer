@@ -122,7 +122,7 @@ private fun PillContent(context: Context, playerInfo: PlayerInfo) {
                 isPlaying = playerInfo.isPlaying,
                 backgroundColor = colors.primary,
                 iconColor = colors.onPrimary,
-                cornerRadius = circle / 2
+                cornerRadius = if (playerInfo.isPlaying) 14.dp else circle / 2
             )
         }
     }

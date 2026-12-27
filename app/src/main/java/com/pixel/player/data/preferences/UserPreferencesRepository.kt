@@ -1387,9 +1387,15 @@ class UserPreferencesRepository(
 
     /** Saved position per media id for [continueWhereYouLeftFlow]. */
     val trackResumePositionsFlow: Flow<Map<String, Long>> =
-            dataStore.data.map { preferences ->
-                decodeTrackResumePositions(preferences[PreferencesKeys.TRACK_RESUME_POSITIONS])
-            }.distinctUntilChanged()
+            dataStore.data
+                .map { preferences -> preferences[PreferencesKeys.TRACK_RESUME_POSITIONS] }
+                .distinctUntilChanged()
+                .map(::decodeTrackResumePositions)
+
+    suspend fun getTrackResumePositionsOnce(): Map<String, Long> =
+            decodeTrackResumePositions(
+                dataStore.data.first()[PreferencesKeys.TRACK_RESUME_POSITIONS]
+            )
 
     private fun decodeTrackResumePositions(raw: String?): Map<String, Long> =
             raw?.let { runCatching { json.decodeFromString<Map<String, Long>>(it) }.getOrNull() }
@@ -2120,12 +2126,31 @@ class UserPreferencesRepository(
 
     /** Saves [positionMs] for [mediaId], or clears it when null. Keeps the newest entries. */
     suspend fun updateTrackResumePosition(mediaId: String, positionMs: Long?) {
+        updateTrackResumePositions(mapOf(mediaId to positionMs))
+    }
+
+    /**
+     * Atomically applies a batch of track resume updates (null clears that entry) in one
+     * DataStore write, keeping at most [TRACK_RESUME_POSITIONS_LIMIT] most recently touched tracks.
+     */
+    suspend fun updateTrackResumePositions(updates: Map<String, Long?>) {
+        if (updates.isEmpty()) return
         dataStore.edit { preferences ->
             val positions = LinkedHashMap(
                 decodeTrackResumePositions(preferences[PreferencesKeys.TRACK_RESUME_POSITIONS])
             )
-            positions.remove(mediaId)
-            if (positionMs != null) positions[mediaId] = positionMs
+            var changed = false
+            for ((mediaId, positionMs) in updates) {
+                val previous = positions[mediaId]
+                if (positionMs == null) {
+                    if (positions.remove(mediaId) != null) changed = true
+                } else if (previous != positionMs) {
+                    positions.remove(mediaId)
+                    positions[mediaId] = positionMs
+                    changed = true
+                }
+            }
+            if (!changed) return@edit
             while (positions.size > TRACK_RESUME_POSITIONS_LIMIT) {
                 positions.remove(positions.keys.first())
             }
