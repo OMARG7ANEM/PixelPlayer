@@ -51,6 +51,7 @@ import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -99,6 +100,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,7 +108,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.withFrameNanos
 import com.pixel.player.ui.theme.LocalAnimationSpeed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -118,7 +119,9 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -442,7 +445,6 @@ fun LibraryScreen(
             )
         }
     }
-    var tabScrollJob by remember { mutableStateOf<Job?>(null) }
     // The pager's tab, available in this frame. currentTabId only catches up after
     // onLibraryTabSelected runs, so header actions, selection and back read this one instead.
     val visibleCurrentTabId = resolveVisibleLibraryTabId(tabTitles, currentTabIndex, fallback = currentTabId)
@@ -907,14 +909,13 @@ fun LibraryScreen(
 
     val dm = LocalPixelPlayerDarkTheme.current
     val animationSpeed = LocalAnimationSpeed.current
-    // A tab tap jumps straight to its page: animating through the pages in between composes
-    // every one of them (full lists/grids with artwork), which saturates the main thread and
-    // makes the next tab tap wait a second or two before it registers. Swiping still slides.
+    // A tab tap jumps straight to its page, synchronously in the click handler:
+    // animating through the pages in between composes every one of them (full
+    // lists/grids with artwork), and even a launched scrollToPage queues behind
+    // whatever the previous switch is still doing. requestScrollToPage applies
+    // on this frame, so back-to-back taps each land immediately. Swiping slides.
     val scrollToLibraryPage: (Int) -> Unit = { targetPage ->
-        tabScrollJob?.cancel()
-        tabScrollJob = scope.launch {
-            pagerState.scrollToPage(targetPage)
-        }
+        pagerState.requestScrollToPage(targetPage)
     }
 
     val iconRotation = transition.animateFloat(
@@ -1030,8 +1031,32 @@ fun LibraryScreen(
                 )
                 if (!isCompactNavigation) {
                     val showTabIndicator = false
+                    // PrimaryScrollableTabRow animates its strip to center the
+                    // selected tab on every selection change. While the strip is
+                    // moving, the next tap lands on a tab that slides out from
+                    // under the finger (or is eaten stopping the scroll), so
+                    // consecutive taps feel locked out for a second or two.
+                    // Only hand the row a new index when the selected tab is not
+                    // already mostly visible (e.g. after swiping the pager to an
+                    // off-screen tab); a tapped tab is visible by definition, so
+                    // the strip stays perfectly still between taps.
+                    val tabRowScrollState = rememberScrollState()
+                    val tabBounds = remember { mutableStateMapOf<Int, Pair<Int, Int>>() }
+                    var tabRowViewportWidth by remember { mutableIntStateOf(0) }
+                    var tabRowIndex by remember { mutableIntStateOf(currentTabIndex) }
+                    LaunchedEffect(currentTabIndex, tabTitles.size) {
+                        val bounds = tabBounds[currentTabIndex]
+                        val mostlyVisible = bounds != null && tabRowViewportWidth > 0 &&
+                            minOf(bounds.first + bounds.second, tabRowScrollState.value + tabRowViewportWidth) -
+                            maxOf(bounds.first, tabRowScrollState.value) > bounds.second / 2
+                        if (!mostlyVisible) {
+                            tabRowIndex = currentTabIndex
+                        }
+                    }
                     PrimaryScrollableTabRow(
-                        selectedTabIndex = currentTabIndex,
+                        selectedTabIndex = tabRowIndex.coerceIn(0, tabTitles.lastIndex.coerceAtLeast(0)),
+                        modifier = Modifier.onSizeChanged { tabRowViewportWidth = it.width },
+                        scrollState = tabRowScrollState,
                         containerColor = Color.Transparent,
                         edgePadding = 12.dp,
                         indicator = {
@@ -1048,6 +1073,10 @@ fun LibraryScreen(
                         tabTitles.forEachIndexed { index, rawId ->
                             val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
                             TabAnimation(
+                                modifier = Modifier.onGloballyPositioned { coordinates ->
+                                    tabBounds[index] =
+                                        coordinates.positionInParent().x.toInt() to coordinates.size.width
+                                },
                                 index = index,
                                 title = tabId.storageKey,
                                 selectedIndex = currentTabIndex,
@@ -1631,26 +1660,18 @@ fun LibraryScreen(
                         }
 
                         Box(modifier = Modifier.fillMaxSize()) {
-                            // Stage offscreen tab warming across idle frames so opening the Library
-                            // panel composes only the active tab on Frame 1 (zero first-open hitch),
-                            // while neighboring tabs warm silently right after for instant swipes.
-                            // Warm only the immediate neighbours: warming two pages each way
-                            // composes up to five tab pages after every switch, and that burst
-                            // is what delays the next tab tap.
-                            var warmedBeyondPages by rememberSaveable { mutableIntStateOf(0) }
-                            LaunchedEffect(Unit) {
-                                if (warmedBeyondPages < 1) {
-                                    repeat(2) { withFrameNanos { } }
-                                    warmedBeyondPages = 1
-                                }
-                            }
+                            // No offscreen pages: composing the neighbouring tabs
+                            // (full lists/grids with artwork and paging) after every
+                            // switch saturates the main thread and queues the next
+                            // tab tap. Only the tapped page composes; a swipe
+                            // composes its page as it slides in.
                             HorizontalPager(
                                 state = pagerState,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = 8.dp),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = warmedBeyondPages.coerceAtMost(1),
+                                beyondViewportPageCount = 0,
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
