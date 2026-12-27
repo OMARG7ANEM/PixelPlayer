@@ -31,8 +31,11 @@ data class PlayPauseFade(val toPause: Boolean, val settledVolume: Float)
  * volume rather than the transient mid-ramp value.
  *
  * A pause is reported as soon as its fade starts, not when the engine player stops at the
- * end of it. Controllers show a pause optimistically; a session that went on reporting
- * "playing" for the length of the fade overwrote that, so the pause button answered half a
+ * end of it. The engine keeps playing through the fade, so when the pause lands (or a play
+ * cuts the fade short) it is seeked back to where the pause was tapped: the song stops where
+ * the user stopped it, instead of resuming up to a fade later and the seek bar jumping a
+ * second forward on resume. Controllers show a pause optimistically; a session that went on
+ * reporting "playing" for the length of the fade overwrote that, so the pause button answered half a
  * second late and a second tap inside the fade paused again instead of resuming.
  *
  * [fadeDurationMsProvider] supplies the fade length from the user's preference; it is read
@@ -70,6 +73,10 @@ class FadingPlayer(
 
     private var fadeJob: Job? = null
     private var fade: PlayPauseFade? = null
+
+    /** Where a pause fade was tapped, to seek back to once it lands; null outside a pause fade. */
+    private var pauseFadeStartIndex: Int? = null
+    private var pauseFadeStartPositionMs: Long? = null
     private val listeners = LinkedHashSet<Player.Listener>()
 
     override fun addListener(listener: Player.Listener) {
@@ -126,6 +133,50 @@ class FadingPlayer(
         }
     }
 
+    /**
+     * Seeks the engine player back to where the running pause fade was tapped, if it is still
+     * on that item and only the fade has carried it past there. A seek or a new item during
+     * the fade clears the captured place (see the seek overrides), so this never undoes one.
+     */
+    private fun seekBackToPauseTap() {
+        val startIndex = pauseFadeStartIndex
+        val startPositionMs = pauseFadeStartPositionMs
+        pauseFadeStartIndex = null
+        pauseFadeStartPositionMs = null
+        if (startIndex == null || startPositionMs == null) return
+        if (innerPlayer.currentMediaItemIndex != startIndex) return
+        if (!innerPlayer.isCurrentMediaItemSeekable || innerPlayer.isCurrentMediaItemLive) return
+        val advancedMs = innerPlayer.currentPosition - startPositionMs
+        if (advancedMs in 1..MAX_PAUSE_FADE_ADVANCE_MS) {
+            super.seekTo(startIndex, startPositionMs)
+        }
+    }
+
+    private fun forgetPauseTap() {
+        pauseFadeStartIndex = null
+        pauseFadeStartPositionMs = null
+    }
+
+    override fun seekTo(positionMs: Long) {
+        forgetPauseTap()
+        super.seekTo(positionMs)
+    }
+
+    override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+        forgetPauseTap()
+        super.seekTo(mediaItemIndex, positionMs)
+    }
+
+    override fun seekToNextMediaItem() {
+        forgetPauseTap()
+        super.seekToNextMediaItem()
+    }
+
+    override fun seekToPreviousMediaItem() {
+        forgetPauseTap()
+        super.seekToPreviousMediaItem()
+    }
+
     override fun setVolume(volume: Float) {
         val runningFade = fade
         if (runningFade == null) {
@@ -156,13 +207,16 @@ class FadingPlayer(
         fadeJob?.cancel()
         if (innerPlayer.isPlaying || fadeDurationMs == 0) {
             // A pause fade cut short here has left the volume partway down, and with the
-            // fade disabled there is no ramp to bring it back up.
+            // fade disabled there is no ramp to bring it back up. Resume from where the
+            // pause was tapped, not from where the fade had carried the song.
+            seekBackToPauseTap()
             super.setVolume(settledVolume)
             setFade(null)
             super.play()
             return
         }
 
+        forgetPauseTap()
         setFade(PlayPauseFade(toPause = false, settledVolume = settledVolume))
         super.setVolume(0f)
         super.play()
@@ -184,6 +238,7 @@ class FadingPlayer(
         val settledVolume = volume
         fadeJob?.cancel()
         if (!innerPlayer.isPlaying || fadeDurationMs == 0) {
+            forgetPauseTap()
             super.pause()
             // A play fade cut short while buffering has left the volume partway up, and
             // with the fade disabled the engine player stops at whatever volume it holds.
@@ -193,7 +248,12 @@ class FadingPlayer(
         }
 
         // Ramp down from where the volume is now, which is below the settled level when
-        // this cuts a play fade short.
+        // this cuts a play fade short. A second pause inside the fade keeps the first
+        // tap's place: that is where the user stopped the song.
+        if (!isFadingToPause) {
+            pauseFadeStartIndex = innerPlayer.currentMediaItemIndex
+            pauseFadeStartPositionMs = innerPlayer.currentPosition.coerceAtLeast(0L)
+        }
         val startVolume = innerPlayer.volume
         setFade(PlayPauseFade(toPause = true, settledVolume = settledVolume))
 
@@ -205,6 +265,7 @@ class FadingPlayer(
             }
             super.setVolume(0f)
             super.pause()
+            seekBackToPauseTap()
             // Restore the settled volume so the paused player resumes from the right level.
             super.setVolume(volume)
             setFade(null)
@@ -212,6 +273,7 @@ class FadingPlayer(
     }
 
     override fun stop() {
+        forgetPauseTap()
         onPauseOrStopRequested()
         // No fade here at any duration; see the class doc.
         val settledVolume = volume
@@ -228,6 +290,7 @@ class FadingPlayer(
      * an item that is about to start on [innerPlayer] itself, which the pause was not meant for.
      */
     fun cancelPauseFade() {
+        forgetPauseTap()
         if (!isFadingToPause) return
         val settledVolume = volume
         fadeJob?.cancel()
@@ -240,11 +303,18 @@ class FadingPlayer(
      * replaced it, or fades it out itself.
      */
     fun abandonFade() {
+        forgetPauseTap()
         fadeJob?.cancel()
         setFade(null)
     }
 
     private companion object {
         const val FADE_STEPS = 25
+
+        /**
+         * How far past the pause tap the engine may have carried the song for the seek back
+         * to still be the fade's doing: the longest fade at double speed, with slack.
+         */
+        const val MAX_PAUSE_FADE_ADVANCE_MS = 4_500L
     }
 }

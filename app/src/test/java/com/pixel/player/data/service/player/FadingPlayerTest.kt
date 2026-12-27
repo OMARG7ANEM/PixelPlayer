@@ -45,6 +45,8 @@ class FadingPlayerTest {
         var isPlaying: Boolean,
         var playWhenReady: Boolean = isPlaying,
         var stopped: Boolean = false,
+        var positionMs: Long = 0L,
+        var seekable: Boolean = false,
     )
 
     private fun innerPlayer(state: InnerState): Player =
@@ -60,6 +62,13 @@ class FadingPlayerTest {
             every { player.pause() } answers {
                 state.isPlaying = false
                 state.playWhenReady = false
+            }
+            every { player.currentPosition } answers { state.positionMs }
+            every { player.currentMediaItemIndex } returns 0
+            every { player.isCurrentMediaItemSeekable } answers { state.seekable }
+            every { player.isCurrentMediaItemLive } returns false
+            every { player.seekTo(any<Int>(), any<Long>()) } answers {
+                state.positionMs = secondArg()
             }
             every { player.stop() } answers {
                 state.isPlaying = false
@@ -146,6 +155,37 @@ class FadingPlayerTest {
         player.play()
         advanceUntilIdle()
 
+        assertEquals(1f, state.volume)
+    }
+
+    @Test
+    fun `pause fade lands back where it was tapped`() = runTest(dispatcher) {
+        val state = InnerState(volume = 1f, isPlaying = true, positionMs = 15_000L, seekable = true)
+        val player = FadingPlayer(innerPlayer(state), TestScope(dispatcher))
+
+        player.pause()
+        advanceTimeBy(250)
+        // The engine keeps playing through the fade.
+        state.positionMs = 15_500L
+        advanceUntilIdle()
+
+        assertFalse(state.isPlaying)
+        assertEquals(15_000L, state.positionMs)
+    }
+
+    @Test
+    fun `play during the pause fade resumes where the pause was tapped`() = runTest(dispatcher) {
+        val state = InnerState(volume = 1f, isPlaying = true, positionMs = 15_000L, seekable = true)
+        val player = FadingPlayer(innerPlayer(state), TestScope(dispatcher))
+
+        player.pause()
+        advanceTimeBy(250)
+        state.positionMs = 15_250L
+        player.play()
+        advanceUntilIdle()
+
+        assertTrue(state.isPlaying)
+        assertEquals(15_000L, state.positionMs)
         assertEquals(1f, state.volume)
     }
 
