@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.times
 import com.pixel.player.presentation.components.player.seekbar.normalizedSeekValue
 import com.pixel.player.presentation.components.player.seekbar.seekbarInput
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 
 /** A seek bar whose played part is a wave. [value] and what the callbacks get run from 0 to 1. */
 @Composable
@@ -83,10 +84,11 @@ fun WavySliderExpressive(
 
     var isInteracting by remember { mutableStateOf(false) }
 
+    val animationSpeed = LocalAnimationSpeed.current
     // Kept as State<Float> and read only inside draw/gap lambdas so press/release never recomposes.
     val thumbInteractionFractionState = animateFloatAsState(
         targetValue = if (isInteracting) 1f else 0f,
-        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        animationSpec = tween(animationSpeed.scaledDuration(200), easing = FastOutSlowInEasing),
         label = "ThumbInteractionAnim"
     )
     val isWaving = enabled && isPlaying && !isInteracting

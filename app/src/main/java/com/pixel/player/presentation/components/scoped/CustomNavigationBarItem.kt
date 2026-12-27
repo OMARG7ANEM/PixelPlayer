@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 
 @Composable
 fun RowScope.CustomNavigationBarItem(
@@ -64,15 +65,16 @@ fun RowScope.CustomNavigationBarItem(
     indicatorColor: Color = MaterialTheme.colorScheme.secondaryContainer,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
+    val animationSpeed = LocalAnimationSpeed.current
     val iconColor by animateColorAsState(
         targetValue = if (selected) selectedIconColor else unselectedIconColor,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = animationSpeed.scaledDuration(150)),
         label = "iconColor"
     )
 
     val textColor by animateColorAsState(
         targetValue = if (selected) selectedTextColor else unselectedTextColor,
-        animationSpec = tween(durationMillis = 150),
+        animationSpec = tween(durationMillis = animationSpeed.scaledDuration(150)),
         label = "textColor"
     )
 
@@ -80,7 +82,7 @@ fun RowScope.CustomNavigationBarItem(
         targetValue = if (selected) 1.1f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = Spring.StiffnessMedium
+            stiffness = animationSpeed.scaledStiffness(Spring.StiffnessMedium)
         ),
         label = "iconScale"
     )
@@ -121,15 +123,20 @@ fun RowScope.CustomNavigationBarItem(
         ) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = selected,
-                enter = fadeIn(animationSpec = tween(100)) +
+                enter = fadeIn(animationSpec = tween(animationSpeed.scaledDuration(100))) +
                         scaleIn(
                             animationSpec = spring(
                                 dampingRatio = Spring.DampingRatioMediumBouncy,
-                                stiffness = Spring.StiffnessLow
+                                stiffness = animationSpeed.scaledStiffness(Spring.StiffnessLow)
                             ),
                         ),
-                exit = fadeOut(animationSpec = tween(100)) +
-                        scaleOut(animationSpec = tween(100, easing = EaseInQuart))
+                exit = fadeOut(animationSpec = tween(animationSpeed.scaledDuration(100))) +
+                        scaleOut(
+                            animationSpec = tween(
+                                animationSpeed.scaledDuration(100),
+                                easing = EaseInQuart
+                            )
+                        )
             ) {
                 Box(
                     modifier = Modifier
@@ -169,8 +176,13 @@ fun RowScope.CustomNavigationBarItem(
 
         androidx.compose.animation.AnimatedVisibility(
             visible = showLabel,
-            enter = fadeIn(animationSpec = tween(200, delayMillis = 50)),
-            exit = fadeOut(animationSpec = tween(100))
+            enter = fadeIn(
+                animationSpec = tween(
+                    durationMillis = animationSpeed.scaledDuration(200),
+                    delayMillis = animationSpeed.scaledDuration(50, minMillis = 0)
+                )
+            ),
+            exit = fadeOut(animationSpec = tween(animationSpeed.scaledDuration(100)))
         ) {
             Spacer(modifier = Modifier.height(4.dp))
             Box(

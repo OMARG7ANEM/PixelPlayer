@@ -85,6 +85,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.UnfoldMore
 import androidx.compose.material3.BottomAppBar
@@ -159,6 +160,7 @@ import com.pixel.player.data.backup.model.BackupTransferProgressUpdate
 import com.pixel.player.data.backup.model.ModuleRestoreDetail
 import com.pixel.player.data.model.AudioOutputMode
 import com.pixel.player.data.preferences.AppLanguage
+import com.pixel.player.data.preferences.AnimationSpeed
 import com.pixel.player.data.preferences.AppThemeMode
 import com.pixel.player.data.preferences.LaunchTab
 import com.pixel.player.data.preferences.LibraryNavigationMode
@@ -716,6 +718,21 @@ fun SettingsCategoryScreen(
                                     onCheckedChange = settingsViewModel::setUseSmoothCorners,
                                     leadingIcon = { Icon(painterResource(R.drawable.rounded_rounded_corner_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_smooth_corners", highlightKey)
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_animation_speed_label),
+                                    description = stringResource(R.string.setcat_animation_speed_desc),
+                                    options = mapOf(
+                                        AnimationSpeed.RELAXED.storageKey to stringResource(R.string.setcat_animation_speed_relaxed),
+                                        AnimationSpeed.BALANCED.storageKey to stringResource(R.string.setcat_animation_speed_balanced),
+                                        AnimationSpeed.FAST.storageKey to stringResource(R.string.setcat_animation_speed_fast)
+                                    ),
+                                    selectedKey = uiState.animationSpeed.storageKey,
+                                    onSelectionChanged = { key ->
+                                        settingsViewModel.setAnimationSpeed(AnimationSpeed.fromStorageKey(key))
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.Speed, null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_appearance_animation_speed", highlightKey)
                                 )
                                 SettingsItem(
                                     title = stringResource(R.string.blur_settings_title),

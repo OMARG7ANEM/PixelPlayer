@@ -17,7 +17,12 @@ internal fun Intent.requestsBenchmarkRebuild(buildType: String = BuildConfig.BUI
 
 /** Whether the user just opened the app, and not a notification, widget, shortcut or file that leads somewhere. */
 internal fun Intent.isPlainLaunch(): Boolean =
-    action == Intent.ACTION_MAIN && !getBooleanExtra("ACTION_SHOW_PLAYER", false)
+    action == Intent.ACTION_MAIN && !isOpenPlayerRequest()
+
+/** Whether the intent came from Xiaomi HyperIsland, the media notification, or the external player card. */
+internal fun Intent.isOpenPlayerRequest(): Boolean =
+    getBooleanExtra("ACTION_SHOW_PLAYER", false) ||
+        action == "com.pixel.player.action.OPEN_PLAYER"
 
 /**
  * Whether the intent an activity is created with is new. Android hands out the task's original

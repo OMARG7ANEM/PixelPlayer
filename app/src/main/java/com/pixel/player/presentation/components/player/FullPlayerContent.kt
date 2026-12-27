@@ -2216,7 +2216,15 @@ private fun PlayerProgressBarSection(
         derivedStateOf { expansionFractionProvider() > 0.01f }
     }
     val shouldRunRealtimeUpdates = allowRealtimeUpdates && isVisible
-    val shouldSampleProgress = isVisible
+    // Keep the progress clock live throughout the entire expand/collapse transition (0.01..0.985)
+    // as well as while fully expanded and unobstructed by the queue sheet, so reopening from the
+    // mini player never shows a frozen pre-minimize timestamp that jumps once settled.
+    val isProgressClockVisible by remember(expansionFractionProvider, allowRealtimeUpdates) {
+        derivedStateOf {
+            val ef = expansionFractionProvider()
+            ef > 0.01f && (allowRealtimeUpdates || ef < 0.985f)
+        }
+    }
 
     // Already weighed against the library's duration; see resolveDurationForPlaybackState.
     val displayDurationValue = totalDurationValue.takeIf { it > 0L } ?: songDurationHintMs.coerceAtLeast(0L)
@@ -2231,7 +2239,7 @@ private fun PlayerProgressBarSection(
         isPlayingProvider = isPlayingProvider,
         currentPositionProvider = currentPositionProvider,
         totalDuration = displayDurationValue,
-        isVisible = shouldSampleProgress && allowRealtimeUpdates,
+        isVisible = isProgressClockVisible,
         playbackSpeedProvider = playbackSpeedProvider
     )
 

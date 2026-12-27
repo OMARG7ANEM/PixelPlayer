@@ -34,9 +34,16 @@ internal fun rememberFullPlayerCompositionPolicy(
     hasCurrentSong: Boolean,
     currentSheetState: PlayerSheetState,
     expansionFraction: Animatable<Float, AnimationVector1D>,
-    collapsedWarmDelayMs: Long = 650L
+    collapsedWarmDelayMs: Long = 120L
 ): FullPlayerCompositionPolicy {
-    var keepFullPlayerComposed by remember(hasCurrentSong) { mutableStateOf(false) }
+    var keepFullPlayerComposed by remember(hasCurrentSong) {
+        mutableStateOf(
+            hasCurrentSong && (
+                currentSheetState == PlayerSheetState.EXPANDED ||
+                    expansionFraction.value > 0.015f
+                )
+        )
+    }
 
     LaunchedEffect(hasCurrentSong, currentSheetState) {
         if (!hasCurrentSong || keepFullPlayerComposed) return@LaunchedEffect

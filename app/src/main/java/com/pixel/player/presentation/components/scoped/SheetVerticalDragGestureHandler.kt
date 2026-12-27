@@ -1,6 +1,7 @@
 package com.pixel.player.presentation.components.scoped
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -47,7 +48,8 @@ internal class SheetVerticalDragGestureHandler(
     private val collapsedDismissEnabledProvider: () -> Boolean,
     private val collapsedDismissTravelPxProvider: () -> Float,
     private val onCollapsedDismissStarted: () -> Unit,
-    private val onCollapsedDismissCommitted: () -> Unit
+    private val onCollapsedDismissCommitted: () -> Unit,
+    private val releaseSpecProvider: () -> AnimationSpec<Float> = { SheetReleaseSpec }
 ) {
     private val velocityTracker = VelocityTracker()
 
@@ -199,7 +201,7 @@ internal class SheetVerticalDragGestureHandler(
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             sheetMotionController.animateTo(
                 expanded = expanded,
-                animationSpec = SheetReleaseSpec,
+                animationSpec = releaseSpecProvider(),
                 velocityY = verticalVelocity
             )
         }

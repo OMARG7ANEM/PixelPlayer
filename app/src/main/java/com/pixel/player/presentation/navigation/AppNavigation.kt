@@ -39,8 +39,11 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
+import com.pixel.player.data.preferences.AnimationSpeed
 import com.pixel.player.data.preferences.LaunchTab
 import com.pixel.player.data.preferences.UserPreferencesRepository
+import com.pixel.player.presentation.viewmodel.MainViewModel
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import com.pixel.player.presentation.screens.AlbumDetailScreen
 import com.pixel.player.presentation.screens.AudioBookmarkFolderScreen
 import com.pixel.player.presentation.screens.AudioBookmarksScreen
@@ -112,12 +115,22 @@ fun AppNavigation(
     onSearchBarActiveChange: (Boolean) -> Unit,
     onOpenSidebar: () -> Unit
 ) {
-    // Saved, so a restored back stack keeps the start it was built with and shows at once.
-    var startDestination by rememberSaveable { mutableStateOf<String?>(null) }
+    // Saved, and seeded synchronously from process cache so recreating MainActivity (e.g. from
+    // Xiaomi HyperIsland) composes NavHost on Frame 0 instead of stalling for DataStore.
+    var startDestination by rememberSaveable {
+        mutableStateOf(
+            when {
+                alwaysStartOnHome -> Screen.Home.route
+                MainViewModel.cachedLaunchTab != null -> MainViewModel.cachedLaunchTab!!.toRoute()
+                else -> null
+            }
+        )
+    }
 
     LaunchedEffect(Unit) {
+        val launchTab = userPreferencesRepository.launchTabFlow.first()
+        MainViewModel.cachedLaunchTab = launchTab
         if (startDestination == null) {
-            val launchTab = userPreferencesRepository.launchTabFlow.first()
             startDestination = if (alwaysStartOnHome) Screen.Home.route else launchTab.toRoute()
         }
     }
@@ -129,7 +142,11 @@ fun AppNavigation(
         LaunchedEffect(screenMotion, backDispatcher) { screenMotion.swipeEdge.track(backDispatcher) }
     }
     val animationsEnabled = rememberSystemAnimationsEnabled()
-    SideEffect { screenMotion.reducedMotion = !animationsEnabled }
+    val animationSpeed = LocalAnimationSpeed.current
+    SideEffect {
+        screenMotion.reducedMotion = !animationsEnabled
+        screenMotion.durationScale = animationSpeed.durationScale
+    }
 
     val initialRoute = startDestination ?: return
     SideEffect(onStartScreenComposed)
@@ -139,13 +156,13 @@ fun AppNavigation(
         NavHost(
             navController = navController,
             startDestination = initialRoute,
-            enterTransition = { screenEnter(screenMotion, isPop = false, isRtl) },
-            exitTransition = { screenExit(screenMotion, isPop = false, isRtl) },
-            popEnterTransition = { screenEnter(screenMotion, isPop = true, isRtl) },
-            popExitTransition = { screenExit(screenMotion, isPop = true, isRtl) },
+            enterTransition = { screenEnter(screenMotion, isPop = false, isRtl, animationSpeed) },
+            exitTransition = { screenExit(screenMotion, isPop = false, isRtl, animationSpeed) },
+            popEnterTransition = { screenEnter(screenMotion, isPop = true, isRtl, animationSpeed) },
+            popExitTransition = { screenExit(screenMotion, isPop = true, isRtl, animationSpeed) },
             // Used instead of the pop transitions while a back gesture runs, for every destination.
-            predictivePopEnterTransition = { _ -> screenEnter(screenMotion, isPop = true, isRtl) },
-            predictivePopExitTransition = { _ -> screenExit(screenMotion, isPop = true, isRtl) }
+            predictivePopEnterTransition = { _ -> screenEnter(screenMotion, isPop = true, isRtl, animationSpeed) },
+            predictivePopExitTransition = { _ -> screenExit(screenMotion, isPop = true, isRtl, animationSpeed) }
         ) {
             composable(Screen.Home.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
@@ -710,37 +727,52 @@ private fun String.toRoute(): String = when (this) {
 }
 
 private const val BOTTOM_NAV_TRANSITION_DURATION = 220
+private const val BOTTOM_NAV_FADE_IN_DURATION = 180
+private const val BOTTOM_NAV_FADE_OUT_DURATION = 110
 
 private val BottomNavEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
-private val MAIN_ROOT_TRANSITION_SPEC =
-    tween<IntOffset>(durationMillis = BOTTOM_NAV_TRANSITION_DURATION, easing = BottomNavEasing)
-
-private val MAIN_ROOT_FADE_IN_SPEC =
-    tween<Float>(durationMillis = 180, easing = BottomNavEasing)
-
-private val MAIN_ROOT_FADE_OUT_SPEC =
-    tween<Float>(durationMillis = 110, easing = BottomNavEasing)
 
 /** Snappy M3 fade-through with subtle directional motion between top-level tabs; every other screen uses [motion]. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.screenEnter(
     motion: ScreenMotion,
     isPop: Boolean,
-    isRtl: Boolean
+    isRtl: Boolean,
+    animationSpeed: AnimationSpeed
 ): EnterTransition {
     val side = mainRootEntrySide(initialState.destination.route, targetState.destination.route, isRtl)
         ?: return motion.enter(initialState.id, targetState.id, isPop)
-    return slideInHorizontally(animationSpec = MAIN_ROOT_TRANSITION_SPEC) { width -> side * (width / 16) } +
-        fadeIn(animationSpec = MAIN_ROOT_FADE_IN_SPEC)
+    return slideInHorizontally(
+        animationSpec = tween(
+            durationMillis = animationSpeed.scaledDuration(BOTTOM_NAV_TRANSITION_DURATION),
+            easing = BottomNavEasing
+        )
+    ) { width -> side * (width / 16) } +
+        fadeIn(
+            animationSpec = tween(
+                durationMillis = animationSpeed.scaledDuration(BOTTOM_NAV_FADE_IN_DURATION),
+                easing = BottomNavEasing
+            )
+        )
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.screenExit(
     motion: ScreenMotion,
     isPop: Boolean,
-    isRtl: Boolean
+    isRtl: Boolean,
+    animationSpeed: AnimationSpeed
 ): ExitTransition {
     val side = mainRootEntrySide(initialState.destination.route, targetState.destination.route, isRtl)
         ?: return motion.exit(initialState.id, targetState.id, isPop)
-    return slideOutHorizontally(animationSpec = MAIN_ROOT_TRANSITION_SPEC) { width -> -side * (width / 16) } +
-        fadeOut(animationSpec = MAIN_ROOT_FADE_OUT_SPEC)
+    return slideOutHorizontally(
+        animationSpec = tween(
+            durationMillis = animationSpeed.scaledDuration(BOTTOM_NAV_TRANSITION_DURATION),
+            easing = BottomNavEasing
+        )
+    ) { width -> -side * (width / 16) } +
+        fadeOut(
+            animationSpec = tween(
+                durationMillis = animationSpeed.scaledDuration(BOTTOM_NAV_FADE_OUT_DURATION),
+                easing = BottomNavEasing
+            )
+        )
 }

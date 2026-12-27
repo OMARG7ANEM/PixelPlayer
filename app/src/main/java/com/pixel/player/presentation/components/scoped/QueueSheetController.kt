@@ -28,7 +28,8 @@ internal class QueueSheetController(
     private val minFlingTravelPxProvider: () -> Float,
     private val dragThresholdPxProvider: () -> Float,
     private val showQueueSheetProvider: () -> Boolean,
-    private val onShowQueueSheetChange: (Boolean) -> Unit
+    private val onShowQueueSheetChange: (Boolean) -> Unit,
+    private val durationScaleProvider: () -> Float = { 1f }
 ) {
     private var dragOffsetCache: Float? = null
     private var pendingDragTarget: Float? = null
@@ -142,10 +143,16 @@ internal class QueueSheetController(
             } else {
                 1f
             }
-            val durationMillis = if (targetExpanded) {
+            val baseDuration = if (targetExpanded) {
                 (220f + (120f * travelFraction)).toInt()
             } else {
                 (190f + (110f * travelFraction)).toInt()
+            }
+            val scale = durationScaleProvider().coerceAtLeast(0.25f)
+            val durationMillis = if (scale == 1f) {
+                baseDuration
+            } else {
+                (baseDuration * scale).toInt().coerceAtLeast(60)
             }
             queueSheetOffset.animateTo(
                 targetValue = target,

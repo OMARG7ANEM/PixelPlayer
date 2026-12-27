@@ -259,6 +259,7 @@ class UserPreferencesRepository(
         val NAVIDROME_SYNC_PLAY_QUEUE = booleanPreferencesKey("navidrome_sync_play_queue")
         val FOLDER_BACK_GESTURE_NAVIGATION = booleanPreferencesKey("folder_back_gesture_navigation")
         val USE_SMOOTH_CORNERS = booleanPreferencesKey("use_smooth_corners")
+        val ANIMATION_SPEED = stringPreferencesKey("animation_speed")
         val KEEP_PLAYING_IN_BACKGROUND = booleanPreferencesKey("keep_playing_in_background")
         val KEEP_SCREEN_AWAKE_WHILE_PLAYING =
                 booleanPreferencesKey("keep_screen_awake_while_playing")
@@ -2391,6 +2392,17 @@ class UserPreferencesRepository(
     suspend fun setUseSmoothCorners(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.USE_SMOOTH_CORNERS] = enabled
+        }
+    }
+
+    val animationSpeedFlow: Flow<AnimationSpeed> = dataStore.data
+        .map { preferences ->
+            AnimationSpeed.fromStorageKey(preferences[PreferencesKeys.ANIMATION_SPEED])
+        }.distinctUntilChanged()
+
+    suspend fun setAnimationSpeed(speed: AnimationSpeed) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.ANIMATION_SPEED] = speed.storageKey
         }
     }
 

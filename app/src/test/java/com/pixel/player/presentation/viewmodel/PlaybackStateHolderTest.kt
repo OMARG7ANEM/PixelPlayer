@@ -1173,4 +1173,20 @@ class PlaybackStateHolderTest {
         collectorJob.cancel()
         holder.stopProgressUpdates()
     }
+
+    @Test
+    fun `setPlayerSliderVisible synchronously refreshes currentPosition before next coroutine tick`() = runTest {
+        var positionMs = 15_000L
+        val owner = ownerScope()
+        val holder = holderBoundTo(owner, controller = playingController { positionMs })
+        assertEquals(15_000L, holder.currentPosition.value)
+
+        // Advance playback while minimized without letting the slow miniplayer tick run yet.
+        positionMs = 42_500L
+        holder.setPlayerSliderVisible(true)
+
+        // Immediately fresh on the same frame — no coroutine tick needed.
+        assertEquals(42_500L, holder.currentPosition.value)
+        owner.cancel()
+    }
 }

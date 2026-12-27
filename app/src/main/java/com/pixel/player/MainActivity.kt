@@ -2,12 +2,16 @@ package com.pixel.player
 
 import com.pixel.player.presentation.navigation.navigateSafely
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import androidx.core.content.ContextCompat
 import com.pixel.player.utils.traceSection
 import android.app.SearchManager
 import android.provider.MediaStore
@@ -171,6 +175,7 @@ import com.pixel.player.presentation.splash.PixelPlayerSplash
 import com.pixel.player.presentation.splash.PixelPlayerSplashState
 import com.pixel.player.ui.theme.PixelPlayerTheme
 import com.pixel.player.ui.theme.applySystemBarIcons
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import com.pixel.player.ui.theme.LocalShowScrollbar
 import com.pixel.player.ui.theme.LocalUseSmoothCorners
 import com.pixel.player.utils.CrashHandler
@@ -194,6 +199,7 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import com.pixel.player.presentation.utils.AppHapticsConfig
 import com.pixel.player.presentation.utils.LocalAppHapticsConfig
 import com.pixel.player.presentation.utils.LocalCoveredByPlayer
+import com.pixel.player.presentation.utils.LocalPowerSaveMode
 import com.pixel.player.presentation.utils.NoOpHapticFeedback
 import com.pixel.player.utils.CrashLogData
 import javax.annotation.concurrent.Immutable
@@ -245,8 +251,18 @@ class MainActivity : ComponentActivity() {
     private val playerViewModel: PlayerViewModel by viewModels()
     private val mainViewModel: MainViewModel by viewModels()
     /** The system splash waits for these two, so that the first frame shows the app. */
-    private var isThemeKnown = false
+    private var isThemeKnown = MainViewModel.cachedAppTheme != null
     private var isFirstScreenComposed = false
+    private var isPowerSaveMode by mutableStateOf(false)
+    private var powerSaveReceiverRegistered = false
+    private val powerSaveReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == PowerManager.ACTION_POWER_SAVE_MODE_CHANGED) {
+                refreshPowerSaveMode()
+                enableHighRefreshRate()
+            }
+        }
+    }
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository
     @Inject
@@ -284,6 +300,7 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
         super.onCreate(savedInstanceState)
+        refreshPowerSaveMode()
         enableHighRefreshRate()
 
         // Recents shows this task with MainActivity's (default) icon; match the chosen one.
@@ -319,6 +336,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val isBenchmarkMode = intent.isBenchmarkLaunch()
+        val isOpenPlayerLaunch = intent.isNewRequest(savedInstanceState) && intent.isOpenPlayerRequest()
 
         // The animated splash plays when the app is opened in a new process, and never when a widget
         // or an opened file has already started the player, or when the user is on the way to
@@ -326,10 +344,20 @@ class MainActivity : ComponentActivity() {
         val playAnimatedSplash = savedInstanceState == null &&
             !wasOpenedInThisProcess &&
             !playerViewModel.isPlayerBuilt &&
+            !isOpenPlayerLaunch &&
             intent.isPlainLaunch() &&
             !isBenchmarkMode &&
             Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
         wasOpenedInThisProcess = true
+        if (isOpenPlayerLaunch) {
+            // Hydrate and snap the full player to 1f BEFORE setContent so tapping Xiaomi
+            // HyperIsland or the media notification renders Now Playing on Frame 1 with zero delay.
+            playerViewModel.openFullPlayerImmediately()
+            intent.removeExtra("ACTION_SHOW_PLAYER")
+            if (intent.action == "com.pixel.player.action.OPEN_PLAYER") {
+                intent.action = null
+            }
+        }
         // The animated splash covers the app while it loads. Without it the system splash has to.
         splashScreen.setKeepOnScreenCondition { !playAnimatedSplash && !(isThemeKnown && isFirstScreenComposed) }
         if (playAnimatedSplash) {
@@ -369,6 +397,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val systemDarkTheme = isSystemInDarkTheme()
             val loadedTheme by mainViewModel.appTheme.collectAsStateWithLifecycle()
+            val animationSpeed by mainViewModel.animationSpeed.collectAsStateWithLifecycle()
             val appTheme = loadedTheme ?: AppTheme()
             val useDarkTheme = when (appTheme.mode) {
                 AppThemeMode.DARK -> true
@@ -422,8 +451,10 @@ class MainActivity : ComponentActivity() {
                 darkTheme = useDarkTheme,
                 colorSchemePairOverride = appWideNowPlayingScheme,
                 themePreset = appTheme.preset,
-                useSystemFont = appTheme.interfaceAppearance.useSystemFont
+                useSystemFont = appTheme.interfaceAppearance.useSystemFont,
+                animationSpeed = animationSpeed
             ) {
+                CompositionLocalProvider(LocalPowerSaveMode provides isPowerSaveMode) {
                 var showAnimatedSplash by remember { mutableStateOf(playAnimatedSplash) }
                 var openedFromSetup by remember { mutableStateOf(false) }
 
@@ -509,6 +540,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+                }
             }
         }
         doOnFirstDraw {
@@ -526,6 +558,11 @@ class MainActivity : ComponentActivity() {
      */
     private fun enableHighRefreshRate() {
         com.pixel.player.utils.HighRefreshRateHelper.apply(this)
+    }
+
+    private fun refreshPowerSaveMode() {
+        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        isPowerSaveMode = powerManager?.isPowerSaveMode == true
     }
 
     /**
@@ -608,9 +645,12 @@ class MainActivity : ComponentActivity() {
                 intent.action = null
             }
 
-            intent.getBooleanExtra("ACTION_SHOW_PLAYER", false) -> {
-                playerViewModel.requestFullPlayer()
+            intent.isOpenPlayerRequest() -> {
+                playerViewModel.openFullPlayerImmediately()
                 intent.removeExtra("ACTION_SHOW_PLAYER")
+                if (intent.action == "com.pixel.player.action.OPEN_PLAYER") {
+                    intent.action = null
+                }
             }
 
             intent.action == android.content.Intent.ACTION_VIEW && intent.data != null -> {
@@ -909,6 +949,8 @@ class MainActivity : ComponentActivity() {
         val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
         val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
         val useSmoothCorners = LocalUseSmoothCorners.current
+        val animationSpeed = LocalAnimationSpeed.current
+        val isPowerSaveModeNow = LocalPowerSaveMode.current
         val isMiniPlayerDismissing by playerViewModel.isMiniPlayerDismissing.collectAsStateWithLifecycle()
         val hapticsEnabled by playerViewModel.hapticsEnabled.collectAsStateWithLifecycle()
         val rootView = LocalView.current
@@ -938,7 +980,7 @@ class MainActivity : ComponentActivity() {
         // Animating the share instead of the padding applies a new inset at once.
         val bottomBarLift = animateFloatAsState(
             targetValue = if (navBarStyle == NavBarStyle.FULL_WIDTH) 0f else 1f,
-            animationSpec = tween(400),
+            animationSpec = tween(animationSpeed.scaledDuration(400)),
             label = "BottomBarLift"
         )
         val bottomBarPadding = remember(systemNavBarInset, bottomBarLift) {
@@ -949,7 +991,7 @@ class MainActivity : ComponentActivity() {
         val navBarVisibilityProgressState = animateFloatAsState(
             targetValue = if (shouldHideNavigationBar) 0f else 1f,
             animationSpec = tween(
-                durationMillis = 220,
+                durationMillis = animationSpeed.scaledDuration(220),
                 easing = LinearOutSlowInEasing
             ),
             label = "NavBarVisibilityProgress"
@@ -990,7 +1032,7 @@ class MainActivity : ComponentActivity() {
                             targetValue = DrawerValue.Closed,
                             anim = spring(
                                 dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
+                                stiffness = animationSpeed.scaledStiffness(Spring.StiffnessMediumLow)
                             )
                         )
                     }
@@ -1032,7 +1074,10 @@ class MainActivity : ComponentActivity() {
             }
             val animatedRailOffset = animateDpAsState(
                 targetValue = railInset,
-                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = animationSpeed.scaledDuration(240),
+                    easing = FastOutSlowInEasing
+                ),
                 label = "MiniPlayerRailOffset"
             )
 
@@ -1044,11 +1089,14 @@ class MainActivity : ComponentActivity() {
                     with(density) { containerHeight.toPx() }
                 }
 
-                val showPlayerContentInitially by remember {
+                val initialHasSong = remember(playerViewModel) {
+                    playerViewModel.stablePlayerState.value.currentSong?.id != null
+                }
+                val showPlayerContentInitially by remember(playerViewModel) {
                     playerViewModel.stablePlayerState
                         .map { it.currentSong?.id != null }
                         .distinctUntilChanged()
-                }.collectAsStateWithLifecycle(initialValue = false)
+                }.collectAsStateWithLifecycle(initialValue = initialHasSong)
                 // The recap story is full screen; its own Play button closes it so the
                 // player shows up again.
                 val routesWithHiddenMiniPlayer = remember {
@@ -1065,12 +1113,12 @@ class MainActivity : ComponentActivity() {
                 // Read only in the draw and layer phases below, so a drag or back gesture never
                 // recomposes this tree.
                 val playerSheetState = playerViewModel.sheetState.collectAsStateWithLifecycle()
-                // 4px steps: halves RenderEffect rebuilds across 0..120px while remaining 1px-smooth
-                // after adaptive downscaling on 3K+ tablets.
+                // 6px steps: cuts RenderEffect rebuilds across 0..120px by a third while staying
+                // visually indistinguishable after adaptive downscaling on 3K+ tablets.
                 val expansionBlurRadiusPx = remember(playerViewModel) {
                     derivedStateOf {
                         val fraction = playerViewModel.playerContentExpansionFraction.value
-                        (fraction * PlayerExpansionBlurMaxPx / 4f).roundToInt() * 4f
+                        (fraction * PlayerExpansionBlurMaxPx / 6f).roundToInt() * 6f
                     }
                 }
                 val playerFullyCoversContent = remember(playerViewModel, playerSheetState) {
@@ -1095,7 +1143,8 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .then(
-                            if (blurPreferences.playerExpansionBlurActive &&
+                            if (!isPowerSaveModeNow &&
+                                blurPreferences.playerExpansionBlurActive &&
                                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                             ) {
                                 remember(expansionBlurRadiusPx, playerFullyCoversContent) {
@@ -1151,7 +1200,7 @@ class MainActivity : ComponentActivity() {
                                             targetValue = DrawerValue.Open,
                                             anim = spring(
                                                 dampingRatio = Spring.DampingRatioNoBouncy,
-                                                stiffness = Spring.StiffnessMediumLow
+                                                stiffness = animationSpeed.scaledStiffness(Spring.StiffnessMediumLow)
                                             )
                                         )
                                     }
@@ -1233,12 +1282,18 @@ class MainActivity : ComponentActivity() {
                             modifier = Modifier.align(Alignment.CenterStart),
                             enter = slideInHorizontally(
                                 initialOffsetX = { -it },
-                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
-                            ) + fadeIn(animationSpec = tween(160)),
+                                animationSpec = tween(
+                                    durationMillis = animationSpeed.scaledDuration(220),
+                                    easing = FastOutSlowInEasing
+                                )
+                            ) + fadeIn(animationSpec = tween(animationSpeed.scaledDuration(160))),
                             exit = slideOutHorizontally(
                                 targetOffsetX = { -it },
-                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
-                            ) + fadeOut(animationSpec = tween(130))
+                                animationSpec = tween(
+                                    durationMillis = animationSpeed.scaledDuration(180),
+                                    easing = FastOutSlowInEasing
+                                )
+                            ) + fadeOut(animationSpec = tween(animationSpeed.scaledDuration(130)))
                         ) {
                             val onSearchIconDoubleTap = remember(playerViewModel) {
                                 { playerViewModel.onSearchNavIconDoubleTapped() }
@@ -1322,13 +1377,13 @@ class MainActivity : ComponentActivity() {
 
                         val animatedNavBarCornerRadius = animateDpAsState(
                             targetValue = navBarCornerRadius.dp,
-                            animationSpec = tween(400),
+                            animationSpec = tween(animationSpeed.scaledDuration(400)),
                             label = "NavBarCornerRadius"
                         )
 
                         val animatedDefaultTopCornerRadius = animateDpAsState(
                             targetValue = if (showPlayerContentArea && !isMiniPlayerDismissing) 10.dp else navBarCornerRadius.dp,
-                            animationSpec = tween(400),
+                            animationSpec = tween(animationSpeed.scaledDuration(400)),
                             label = "NavBarDefaultTopCornerRadius"
                         )
 
@@ -1600,12 +1655,26 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         LogUtils.d(this, "onStart")
+        refreshPowerSaveMode()
+        if (!powerSaveReceiverRegistered) {
+            ContextCompat.registerReceiver(
+                this,
+                powerSaveReceiver,
+                IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            powerSaveReceiverRegistered = true
+        }
         playerViewModel.onMainActivityStart()
     }
 
     override fun onStop() {
         super.onStop()
         LogUtils.d(this, "onStop")
+        if (powerSaveReceiverRegistered) {
+            runCatching { unregisterReceiver(powerSaveReceiver) }
+            powerSaveReceiverRegistered = false
+        }
         playerViewModel.onMainActivityStop()
     }
 

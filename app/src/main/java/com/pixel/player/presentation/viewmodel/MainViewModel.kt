@@ -3,6 +3,7 @@ package com.pixel.player.presentation.viewmodel
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.pixel.player.data.preferences.AnimationSpeed
 import com.pixel.player.data.preferences.AppThemeMode
 import com.pixel.player.data.preferences.InterfaceAppearance
 import com.pixel.player.data.preferences.ThemePreferencesRepository
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -39,9 +41,22 @@ class MainViewModel @Inject constructor(
     themePreferencesRepository: ThemePreferencesRepository
 ) : ViewModel() {
 
+    companion object {
+        /**
+         * Process-level caches eliminate async DataStore startup latency when [MainActivity] is
+         * recreated (e.g., tapping Xiaomi HyperIsland or a notification after swiping the app from
+         * Recents while [MusicService] kept the process alive).
+         */
+        @Volatile internal var cachedAppTheme: AppTheme? = null
+        @Volatile internal var cachedSetupComplete: Boolean? = null
+        @Volatile internal var cachedLaunchTab: String? = null
+        @Volatile internal var cachedAnimationSpeed: AnimationSpeed = AnimationSpeed.DEFAULT
+    }
+
     /**
-     * Null until the settings have been read. Kept here so that an activity recreated for a new
-     * language or font size starts with the right theme.
+     * Null until the settings have been read once in this process. Cached in process memory so
+     * recreating MainActivity from HyperIsland or Recents renders the real UI on Frame 0 with zero
+     * splash or theme flash.
      */
     val appTheme: StateFlow<AppTheme?> = combine(
         themePreferencesRepository.appThemeModeFlow,
@@ -50,18 +65,27 @@ class MainViewModel @Inject constructor(
         themePreferencesRepository.globalNowPlayingThemeEnabledFlow
     ) { mode, preset, interfaceAppearance, nowPlayingThemeEnabled ->
         AppTheme(mode, preset, interfaceAppearance, nowPlayingThemeEnabled)
-    }.stateIn(
+    }.onEach { cachedAppTheme = it }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
-        initialValue = null
+        initialValue = cachedAppTheme
     )
 
-    val isSetupComplete: StateFlow<Boolean?> = userPreferencesRepository.initialSetupDoneFlow
-        .map { it as Boolean? }
+    val animationSpeed: StateFlow<AnimationSpeed> = userPreferencesRepository.animationSpeedFlow
+        .onEach { cachedAnimationSpeed = it }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
-            initialValue = null
+            initialValue = cachedAnimationSpeed
+        )
+
+    val isSetupComplete: StateFlow<Boolean?> = userPreferencesRepository.initialSetupDoneFlow
+        .map { it as Boolean? }
+        .onEach { cachedSetupComplete = it }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = cachedSetupComplete
         )
 
     val hasCompletedInitialSync: StateFlow<Boolean> = userPreferencesRepository.lastSyncTimestampFlow

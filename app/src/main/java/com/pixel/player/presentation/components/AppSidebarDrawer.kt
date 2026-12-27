@@ -185,7 +185,7 @@ private fun AppSidebarBackHandler(
 ) {
     val scope = rememberCoroutineScope()
     val progressAnim = remember { Animatable(0f) }
-    val fastSpatialSpec = remember { MotionScheme.expressive().fastSpatialSpec<Float>() }
+    val fastSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
 
     // The handler registered last gets back first. Registering this one only while the drawer is
     // open puts it in front of the screens behind it, whose handlers can be newer than the drawer.

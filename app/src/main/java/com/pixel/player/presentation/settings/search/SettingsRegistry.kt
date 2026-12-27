@@ -552,6 +552,18 @@ object SettingsRegistry {
                 keywordsStatic = listOf("corners", "shape", "rounded", "squircle", "performance")
             ),
             SettingSpec(
+                id = "appearance_animation_speed",
+                itemKey = "item_appearance_animation_speed",
+                titleRes = R.string.setcat_animation_speed_label,
+                subtitleRes = R.string.setcat_animation_speed_desc,
+                category = SettingsCategory.APPEARANCE,
+                subscreenRoute = Screen.SettingsCategory.createRoute("appearance"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf(
+                    "animation", "speed", "motion", "relaxed", "balanced", "fast", "transitions", "smooth"
+                )
+            ),
+            SettingSpec(
                 id = "appearance_show_scrollbar",
                 itemKey = "item_appearance_show_scrollbar",
                 titleRes = R.string.setcat_show_scrollbar_title,

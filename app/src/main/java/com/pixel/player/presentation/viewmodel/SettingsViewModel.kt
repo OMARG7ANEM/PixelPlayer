@@ -16,6 +16,7 @@ import com.pixel.player.data.backup.model.BackupHistoryEntry
 import com.pixel.player.data.backup.model.RestorePlan
 import com.pixel.player.data.backup.model.RestoreResult
 import com.pixel.player.data.model.AudioOutputMode
+import com.pixel.player.data.preferences.AnimationSpeed
 import com.pixel.player.data.preferences.AppThemeMode
 import com.pixel.player.data.preferences.BlurPreferences
 import com.pixel.player.data.preferences.CarouselStyle
@@ -129,6 +130,7 @@ data class SettingsUiState(
     val showPlayerFileInfo: Boolean = true,
     val showScrollbar: Boolean = true,
     val useSmoothCorners: Boolean = false,
+    val animationSpeed: AnimationSpeed = AnimationSpeed.DEFAULT,
     val albumArtQuality: AlbumArtQuality = AlbumArtQuality.HIGH,
     val albumArtCacheLimitMb: Int = 200,
     val tapBackgroundClosesPlayer: Boolean = false,
@@ -721,6 +723,12 @@ class SettingsViewModel @Inject constructor(
                 _uiState.update { it.copy(useSmoothCorners = enabled) }
             }
         }
+
+        viewModelScope.launch {
+            userPreferencesRepository.animationSpeedFlow.collect { speed ->
+                _uiState.update { it.copy(animationSpeed = speed) }
+            }
+        }
     }
 
     fun setAppRebrandDialogShown(wasShown: Boolean) {
@@ -1306,6 +1314,12 @@ class SettingsViewModel @Inject constructor(
     fun setUseSmoothCorners(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setUseSmoothCorners(enabled)
+        }
+    }
+
+    fun setAnimationSpeed(speed: AnimationSpeed) {
+        viewModelScope.launch {
+            userPreferencesRepository.setAnimationSpeed(speed)
         }
     }
 

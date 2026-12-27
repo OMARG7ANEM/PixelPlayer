@@ -8,6 +8,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.util.lerp
+import com.pixel.player.data.preferences.AnimationSpeed
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.job
@@ -22,6 +23,17 @@ internal val SheetReleaseSpec: AnimationSpec<Float> = spring(
     stiffness = Spring.StiffnessMediumLow,
     visibilityThreshold = 0.0005f
 )
+
+internal fun sheetReleaseSpec(speed: AnimationSpeed): AnimationSpec<Float> =
+    if (speed == AnimationSpeed.BALANCED) {
+        SheetReleaseSpec
+    } else {
+        spring(
+            dampingRatio = 0.85f,
+            stiffness = speed.scaledStiffness(Spring.StiffnessMediumLow),
+            visibilityThreshold = 0.0005f
+        )
+    }
 
 private val OverdragReturnSpec: AnimationSpec<Float> =
     spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 0.5f)

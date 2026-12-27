@@ -96,6 +96,7 @@ import com.pixel.player.presentation.components.scoped.sheetHorizontalPaddingPx
 import com.pixel.player.presentation.viewmodel.PlayerSheetState
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
 import com.pixel.player.presentation.viewmodel.StablePlayerState
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import com.pixel.player.ui.theme.LocalPixelPlayerAmoledTheme
 import com.pixel.player.ui.theme.LocalPixelPlayerDarkTheme
 import kotlinx.collections.immutable.persistentListOf
@@ -311,10 +312,12 @@ fun UnifiedPlayerSheetV2(
     val playerContentExpansionFraction = playerViewModel.playerContentExpansionFraction
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
-    val sheetAnimationSpec = remember {
+    val animationSpeed = LocalAnimationSpeed.current
+    val scaledSheetDurationMs = animationSpeed.scaledDuration(ANIMATION_DURATION_MS)
+    val sheetAnimationSpec = remember(animationSpeed) {
         spring<Float>(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow,
+            stiffness = animationSpeed.scaledStiffness(Spring.StiffnessMediumLow),
             visibilityThreshold = 0.0005f
         )
     }
@@ -401,7 +404,9 @@ fun UnifiedPlayerSheetV2(
     val keepQueueSheetWarm = rememberKeepQueueSheetWarm(
         canOpenQueue = allowQueueSheetInteraction,
         isDragging = sheetBackAndDragState.isDragging,
-        expansionFraction = playerContentExpansionFraction
+        expansionFraction = playerContentExpansionFraction,
+        hasPlayerContent = showPlayerContentArea,
+        isTwoPane = isFoldableTwoPane
     )
     val panels = rememberPlayerPanelState()
     var wasTwoPane by rememberSaveable { mutableStateOf(isFoldableTwoPane) }
@@ -432,7 +437,7 @@ fun UnifiedPlayerSheetV2(
     val sheetModalOverlayController = rememberSheetModalOverlayController(
         scope = scope,
         queueSheetController = queueSheetController,
-        animationDurationMs = ANIMATION_DURATION_MS,
+        animationDurationMs = scaledSheetDurationMs,
         onCollapsePlayerSheet = { playerViewModel.collapsePlayerSheet() }
     )
     val pendingSaveQueueOverlay = sheetModalOverlayController.pendingSaveQueueOverlay
@@ -786,7 +791,7 @@ fun UnifiedPlayerSheetV2(
             QueuePredictiveBackHandler(
                 enabled = !isFoldableTwoPane && isQueueVisible && !internalIsKeyboardVisible,
                 progress = queuePredictiveBackProgress,
-                animationDurationMs = ANIMATION_DURATION_MS,
+                animationDurationMs = scaledSheetDurationMs,
                 scope = scope
             ) {
                 queueSheetController.animateTo(false)

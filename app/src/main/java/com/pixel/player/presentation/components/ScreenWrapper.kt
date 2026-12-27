@@ -58,6 +58,7 @@ import com.pixel.player.presentation.navigation.LocalScreenMotion
 import com.pixel.player.presentation.navigation.SCREEN_TRANSITION_DURATION
 import com.pixel.player.presentation.navigation.ScreenMotionRole
 import com.pixel.player.presentation.navigation.isMainRootRoute
+import com.pixel.player.presentation.utils.LocalPowerSaveMode
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
 import kotlin.math.roundToInt
 
@@ -107,9 +108,10 @@ fun ScreenWrapper(
     content: @Composable () -> Unit
 ) {
     val blurPreferences by playerViewModel.blurPreferences.collectAsStateWithLifecycle()
+    val isPowerSaveMode = LocalPowerSaveMode.current
     ScreenSurface(
         navController = navController,
-        navigationBlur = blurPreferences.navigationBlurActive,
+        navigationBlur = !isPowerSaveMode && blurPreferences.navigationBlurActive,
         animatedVisibilityScope = animatedVisibilityScope,
         modifier = modifier,
         contentMaxWidth = contentMaxWidth,

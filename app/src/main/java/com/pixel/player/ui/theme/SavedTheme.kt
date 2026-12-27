@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.pixel.player.data.preferences.AnimationSpeed
 import com.pixel.player.data.preferences.AppThemeMode
 import com.pixel.player.data.preferences.InterfaceAppearance
 import com.pixel.player.data.preferences.ThemePreferencesRepository
@@ -28,6 +29,7 @@ fun SavedPixelPlayerTheme(
             themePreferencesRepository.themePresetFlow,
             themePreferencesRepository.interfaceAppearanceFlow,
             userPreferencesRepository.useSmoothCornersFlow,
+            userPreferencesRepository.animationSpeedFlow,
             ::SavedTheme
         )
     }.collectAsStateWithLifecycle(initialValue = null)
@@ -40,7 +42,8 @@ fun SavedPixelPlayerTheme(
             else -> isSystemInDarkTheme()
         },
         themePreset = theme.preset,
-        useSystemFont = theme.appearance.useSystemFont
+        useSystemFont = theme.appearance.useSystemFont,
+        animationSpeed = theme.animationSpeed
     ) {
         CompositionLocalProvider(LocalUseSmoothCorners provides theme.useSmoothCorners, content = content)
     }
@@ -50,5 +53,6 @@ private data class SavedTheme(
     val mode: String,
     val preset: String,
     val appearance: InterfaceAppearance,
-    val useSmoothCorners: Boolean
+    val useSmoothCorners: Boolean,
+    val animationSpeed: AnimationSpeed
 )

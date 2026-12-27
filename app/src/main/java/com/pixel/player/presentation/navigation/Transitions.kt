@@ -56,6 +56,9 @@ internal class ScreenMotion(
     /** Animations are off system-wide: surfaces cross-fade in place instead of moving. */
     var reducedMotion by mutableStateOf(false)
 
+    /** Multiplier driven by the user's Animation Speed preference (Relaxed / Balanced / Fast). */
+    var durationScale by mutableFloatStateOf(1f)
+
     fun role(entryId: String?): ScreenMotionRole? = when (entryId) {
         null -> null
         fromId -> if (popping) ScreenMotionRole.Dismiss else ScreenMotionRole.Recede
@@ -64,10 +67,13 @@ internal class ScreenMotion(
         else -> null
     }
 
-    fun durationMillis(entryId: String?): Int = when (role(entryId)) {
-        ScreenMotionRole.Reveal, ScreenMotionRole.Recede -> SCREEN_OPEN_DURATION
-        ScreenMotionRole.Dismiss, ScreenMotionRole.Return -> SCREEN_BACK_DURATION
-        null -> SCREEN_TRANSITION_DURATION
+    fun durationMillis(entryId: String?): Int {
+        val base = when (role(entryId)) {
+            ScreenMotionRole.Reveal, ScreenMotionRole.Recede -> SCREEN_OPEN_DURATION
+            ScreenMotionRole.Dismiss, ScreenMotionRole.Return -> SCREEN_BACK_DURATION
+            null -> SCREEN_TRANSITION_DURATION
+        }
+        return if (durationScale == 1f) base else (base * durationScale).toInt().coerceAtLeast(40)
     }
 
     private fun record(from: String, to: String, isPop: Boolean) {

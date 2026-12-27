@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.pixel.player.presentation.viewmodel.PlayerSheetState
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import kotlinx.coroutines.CoroutineScope
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 
@@ -96,6 +97,8 @@ internal fun rememberSheetInteractionState(
     val collapsedDismissTravelPxState = rememberUpdatedState(collapsedDismissTravelPxProvider)
     val onCollapsedDismissStartedState = rememberUpdatedState(onCollapsedDismissStarted)
     val onCollapsedDismissCommittedState = rememberUpdatedState(onCollapsedDismissCommitted)
+    val animationSpeed = LocalAnimationSpeed.current
+    val releaseSpecState = rememberUpdatedState(remember(animationSpeed) { sheetReleaseSpec(animationSpeed) })
 
     val sheetVerticalDragGestureHandler = remember(
         scope,
@@ -116,7 +119,8 @@ internal fun rememberSheetInteractionState(
             collapsedDismissEnabledProvider = { collapsedDismissEnabledState.value },
             collapsedDismissTravelPxProvider = { collapsedDismissTravelPxState.value() },
             onCollapsedDismissStarted = { onCollapsedDismissStartedState.value() },
-            onCollapsedDismissCommitted = { onCollapsedDismissCommittedState.value() }
+            onCollapsedDismissCommitted = { onCollapsedDismissCommittedState.value() },
+            releaseSpecProvider = { releaseSpecState.value }
         )
     }
 

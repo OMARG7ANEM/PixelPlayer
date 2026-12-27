@@ -14,6 +14,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.pixel.player.presentation.viewmodel.PlayerSheetState
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 
@@ -57,6 +58,7 @@ internal fun rememberQueueSheetState(
     val queueMinFlingTravelPxState = rememberUpdatedState(queueMinFlingTravelPx)
     val queueDragThresholdPxState = rememberUpdatedState(queueDragThresholdPx)
     val showQueueSheetState = rememberUpdatedState(showQueueSheet)
+    val durationScaleState = rememberUpdatedState(LocalAnimationSpeed.current.durationScale)
     val queueSheetController = remember(scope) {
         QueueSheetController(
             scope = scope,
@@ -66,7 +68,8 @@ internal fun rememberQueueSheetState(
             minFlingTravelPxProvider = { queueMinFlingTravelPxState.value },
             dragThresholdPxProvider = { queueDragThresholdPxState.value },
             showQueueSheetProvider = { showQueueSheetState.value },
-            onShowQueueSheetChange = { showQueueSheet = it }
+            onShowQueueSheetChange = { showQueueSheet = it },
+            durationScaleProvider = { durationScaleState.value }
         )
     }
 
@@ -88,14 +91,15 @@ internal fun rememberQueueSheetState(
 internal fun rememberKeepQueueSheetWarm(
     canOpenQueue: Boolean,
     isDragging: Boolean,
-    expansionFraction: Animatable<Float, AnimationVector1D>
+    expansionFraction: Animatable<Float, AnimationVector1D>,
+    hasPlayerContent: Boolean = true,
+    isTwoPane: Boolean = false
 ): Boolean {
     var keepWarm by remember { mutableStateOf(false) }
-    LaunchedEffect(canOpenQueue, isDragging) {
-        if (!canOpenQueue) {
-            snapshotFlow { expansionFraction.value }.first { it <= 0f }
+    LaunchedEffect(canOpenQueue, isDragging, hasPlayerContent, isTwoPane) {
+        if (!hasPlayerContent || isTwoPane) {
             keepWarm = false
-        } else if (!isDragging) {
+        } else if (canOpenQueue && !isDragging && !keepWarm) {
             snapshotFlow { expansionFraction.value >= 1f && !expansionFraction.isRunning }.first { it }
             keepWarm = true
         }

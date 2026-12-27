@@ -57,7 +57,7 @@ class PlaybackStateHolder @Inject constructor(
         private const val PAUSED_OVERRIDE_MAX_AGE_MS = 4_000L
         private const val SLIDER_TICK_MS = 250L
         private const val MINIPLAYER_TICK_MS = 1000L
-        private const val BACKGROUND_TICK_MS = 1000L
+        private const val BACKGROUND_TICK_MS = 3000L
         private const val SHUFFLE_TOGGLE_COOLDOWN_MS = 400L
         private const val CONTROLLER_SYNC_TIMEOUT_MS = 2_000L
     }
@@ -90,6 +90,46 @@ class PlaybackStateHolder @Inject constructor(
     private val isPlayerSliderVisible = MutableStateFlow(false)
     fun setPlayerSliderVisible(visible: Boolean) {
         isPlayerSliderVisible.value = visible
+        if (visible) {
+            syncPositionImmediately()
+        }
+    }
+
+    /**
+     * Synchronously refreshes [_currentPosition] and track duration from the active player.
+     * Media3 computes [Player.getCurrentPosition] locally in-process without Binder IPC, so
+     * calling this before the full player expands or launches from HyperIsland ensures Frame 0
+     * never renders a stale pre-minimize timestamp.
+     */
+    fun syncPositionImmediately() {
+        if (isSeeking) return
+        val controller = activeLocalPlayer()
+        if (controller.mediaItemCount <= 0) return
+        if (!shouldSampleLocalProgress(controller) && controller.playbackState != Player.STATE_READY) {
+            return
+        }
+        val visibleSong = _stablePlayerState.value.currentSong
+        val currentMediaId = controller.currentMediaItem?.mediaId
+        val hasMediaMismatch = visibleSong?.id != null &&
+            currentMediaId != null &&
+            visibleSong.id != currentMediaId
+        if (hasMediaMismatch) return
+
+        val currentPosition = controller.currentPosition.coerceAtLeast(0L)
+        val duration = resolveDurationForPlaybackState(
+            song = visibleSong,
+            reportedDurationMs = controller.duration,
+            currentPositionMs = currentPosition
+        )
+        val resolvedPosition = resolveUiPosition(currentMediaId, currentPosition)
+        if (_currentPosition.value != resolvedPosition) {
+            _currentPosition.value = resolvedPosition
+        }
+        if (duration > 0L) {
+            _stablePlayerState.update { state ->
+                if (state.totalDuration == duration) state else state.copy(totalDuration = duration)
+            }
+        }
     }
 
     private var isSeeking = false
@@ -587,6 +627,12 @@ class PlaybackStateHolder @Inject constructor(
                 coroutineScope {
                     while (isActive) {
                         val tickMs = currentProgressTickMs()
+                        if (!powerManager.isInteractive) {
+                            // Screen is off: pause UI position polling to save battery;
+                            // MusicService/MediaSession updates lockscreen/HyperIsland independently.
+                            delay(tickMs)
+                            continue
+                        }
                         val controller = activeLocalPlayer()
                         if (shouldSampleLocalProgress(controller)) {
                             val visibleSong = _stablePlayerState.value.currentSong

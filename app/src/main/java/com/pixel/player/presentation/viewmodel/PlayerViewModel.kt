@@ -5,6 +5,7 @@ import android.app.Activity
 import android.net.Uri
 import android.os.Trace
 import android.media.MediaMetadataRetriever
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.withContext
 import androidx.compose.animation.core.Animatable
 import androidx.core.content.ContextCompat
@@ -2715,14 +2716,16 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun togglePlayerSheetState() {
-        _sheetState.value = if (_sheetState.value == PlayerSheetState.COLLAPSED) {
-            PlayerSheetState.EXPANDED
+        if (_sheetState.value == PlayerSheetState.COLLAPSED) {
+            playbackStateHolder.syncPositionImmediately()
+            _sheetState.value = PlayerSheetState.EXPANDED
         } else {
-            PlayerSheetState.COLLAPSED
+            _sheetState.value = PlayerSheetState.COLLAPSED
         }
     }
 
     fun expandPlayerSheet() {
+        playbackStateHolder.syncPositionImmediately()
         _sheetState.value = PlayerSheetState.EXPANDED
     }
 
@@ -3726,6 +3729,49 @@ class PlayerViewModel @Inject constructor(
         fullPlayerRequest = viewModelScope.launch {
             stablePlayerState.first { it.currentSong != null }
             expandPlayerSheet()
+        }
+    }
+
+    /**
+     * Opens the full player directly at full expansion (snap to 1f) with synchronously hydrated
+     * playback state and live position. Used when launching from Xiaomi HyperIsland or the media
+     * notification so Frame 1 already shows Now Playing with zero Home flash or slide-in delay.
+     */
+    fun openFullPlayerImmediately() {
+        fullPlayerRequest?.cancel()
+        connectToSession()
+        val activePlayer = mediaController?.takeIf { it.isConnected }
+            ?: dualPlayerEngine.masterPlayerOrNull?.let { dualPlayerEngine.presentedPlayer }
+        if (activePlayer != null && activePlayer.mediaItemCount > 0) {
+            syncDisplayedMediaItemIfChanged(activePlayer)
+            val reportedPosition = activePlayer.currentPosition.coerceAtLeast(0L)
+            val resolvedDuration = playbackStateHolder.resolveDurationForPlaybackState(
+                song = playbackStateHolder.stablePlayerState.value.currentSong,
+                reportedDurationMs = activePlayer.duration,
+                currentPositionMs = reportedPosition
+            )
+            playbackStateHolder.updateStablePlayerState {
+                it.withPlayStateOf(activePlayer)
+                    .copy(totalDuration = if (resolvedDuration > 0L) resolvedDuration else it.totalDuration)
+            }
+            syncPlaybackPositionFromPlayer(activePlayer.currentMediaItem?.mediaId, reportedPosition)
+            if (playbackStateHolder.shouldSampleLocalProgress(activePlayer)) {
+                playbackStateHolder.ensureProgressUpdatesRunning()
+            }
+        }
+        if (playbackStateHolder.stablePlayerState.value.currentSong != null) {
+            playbackStateHolder.syncPositionImmediately()
+            _sheetState.value = PlayerSheetState.EXPANDED
+            viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                playerContentExpansionFraction.snapTo(1f)
+            }
+        } else {
+            fullPlayerRequest = viewModelScope.launch {
+                stablePlayerState.first { it.currentSong != null }
+                playbackStateHolder.syncPositionImmediately()
+                _sheetState.value = PlayerSheetState.EXPANDED
+                playerContentExpansionFraction.snapTo(1f)
+            }
         }
     }
 

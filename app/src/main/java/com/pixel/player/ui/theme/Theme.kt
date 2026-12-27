@@ -6,6 +6,11 @@ import android.content.ContextWrapper
 import android.os.Build
 import android.view.Window
 import android.view.WindowInsetsController
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SpringSpec
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +33,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import com.pixel.player.data.preferences.AnimationSpeed
 import com.pixel.player.data.preferences.ThemePreset
 import com.pixel.player.presentation.viewmodel.ColorSchemePair
 import androidx.core.graphics.ColorUtils
@@ -35,7 +41,53 @@ import androidx.core.graphics.ColorUtils
 val LocalPixelPlayerDarkTheme = staticCompositionLocalOf { false }
 val LocalPixelPlayerAmoledTheme = staticCompositionLocalOf { false }
 val LocalShowScrollbar = staticCompositionLocalOf { true }
+val LocalAnimationSpeed = staticCompositionLocalOf { AnimationSpeed.DEFAULT }
 internal val LocalUseSystemFont = staticCompositionLocalOf { false }
+
+private fun <T> FiniteAnimationSpec<T>.scaledBy(speed: AnimationSpeed): FiniteAnimationSpec<T> {
+    if (speed == AnimationSpeed.BALANCED) return this
+    return when (this) {
+        is SpringSpec<T> -> spring(
+            dampingRatio = dampingRatio,
+            stiffness = speed.scaledStiffness(stiffness),
+            visibilityThreshold = visibilityThreshold
+        )
+        is TweenSpec<T> -> tween(
+            durationMillis = speed.scaledDuration(durationMillis),
+            delayMillis = speed.scaledDuration(delay, minMillis = 0),
+            easing = easing
+        )
+        else -> this
+    }
+}
+
+private class ScaledMotionScheme(
+    private val base: MotionScheme,
+    private val speed: AnimationSpeed
+) : MotionScheme by base {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> =
+        base.defaultSpatialSpec<T>().scaledBy(speed)
+
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> =
+        base.fastSpatialSpec<T>().scaledBy(speed)
+
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> =
+        base.slowSpatialSpec<T>().scaledBy(speed)
+
+    override fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> =
+        base.defaultEffectsSpec<T>().scaledBy(speed)
+
+    override fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> =
+        base.fastEffectsSpec<T>().scaledBy(speed)
+
+    override fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> =
+        base.slowEffectsSpec<T>().scaledBy(speed)
+}
+
+internal fun expressiveMotionSchemeFor(speed: AnimationSpeed): MotionScheme {
+    val base = MotionScheme.expressive()
+    return if (speed == AnimationSpeed.BALANCED) base else ScaledMotionScheme(base, speed)
+}
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -174,10 +226,12 @@ fun PixelPlayerTheme(
     colorSchemePairOverride: ColorSchemePair? = null,
     themePreset: String = ThemePreset.DEFAULT,
     useSystemFont: Boolean = false,
+    animationSpeed: AnimationSpeed = AnimationSpeed.DEFAULT,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
     val isAmoled = isAmoledThemePreset(themePreset)
+    val motionScheme = remember(animationSpeed) { expressiveMotionSchemeFor(animationSpeed) }
     val finalColorScheme = when {
         isAmoled -> remember(context, colorSchemePairOverride) {
             getAmoledColorScheme(context, colorSchemePairOverride)
@@ -204,11 +258,12 @@ fun PixelPlayerTheme(
     CompositionLocalProvider(
         LocalUseSystemFont provides useSystemFont,
         LocalPixelPlayerDarkTheme provides (darkTheme || isAmoled),
-        LocalPixelPlayerAmoledTheme provides isAmoled
+        LocalPixelPlayerAmoledTheme provides isAmoled,
+        LocalAnimationSpeed provides animationSpeed
     ) {
         MaterialTheme(
             colorScheme = finalColorScheme,
-            motionScheme = MotionScheme.expressive(),
+            motionScheme = motionScheme,
             typography = if (useSystemFont) SystemTypography else Typography,
             shapes = Shapes,
             content = content

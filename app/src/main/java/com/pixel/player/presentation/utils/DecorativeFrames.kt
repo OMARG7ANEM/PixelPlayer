@@ -6,6 +6,7 @@ import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -13,6 +14,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -155,6 +159,13 @@ internal suspend fun <T> withDecorativeFrames(block: suspend CoroutineScope.() -
 internal val LocalCoveredByPlayer = staticCompositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
 /**
+ * Whether system Battery Saver (Power Save Mode) is active. When true, decorative waves and
+ * secondary progress indicators step cleanly at half the display refresh rate (e.g. 72 Hz on
+ * 144 Hz / 60 Hz on 120 Hz) to save battery without introducing uneven 3:2 pull-down judder.
+ */
+val LocalPowerSaveMode = staticCompositionLocalOf { false }
+
+/**
  * Runs from 0 to 1 every [periodMillis] and wraps, on decorative frames. While not [running], or
  * [covered by the player][LocalCoveredByPlayer], it holds its value, and continues from there
  * afterwards. Read it while drawing. See [thereAndBack] for motion that returns the way it came.
@@ -162,7 +173,10 @@ internal val LocalCoveredByPlayer = staticCompositionLocalOf<State<Boolean>> { m
 @Composable
 internal fun rememberLoopingPhase(running: Boolean, periodMillis: Int): FloatState {
     val phase = remember { mutableFloatStateOf(0f) }
-    val isMoving = running && !LocalCoveredByPlayer.current.value
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isMoving = running &&
+        lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
+        !LocalCoveredByPlayer.current.value
     LaunchedEffect(isMoving, periodMillis) {
         if (!isMoving) return@LaunchedEffect
         advanceOnDecorativeFrames { elapsedNanos ->
@@ -175,23 +189,37 @@ internal fun rememberLoopingPhase(running: Boolean, periodMillis: Int): FloatSta
 
 /**
  * Native-refresh-rate counterpart to [advanceOnDecorativeFrames]: advances on every display vsync
- * so linear scrolling and seekbar waves never exhibit 3:2 pull-down judder on 90 Hz or 144 Hz
- * displays. Respects [MotionDurationScale] and pauses when animations are disabled.
+ * (or every 2nd vsync when [halfRate] is true in Battery Saver) so linear scrolling and seekbar
+ * waves never exhibit 3:2 pull-down judder on 90 Hz or 144 Hz displays. Respects
+ * [MotionDurationScale] and pauses when animations are disabled.
  */
-internal suspend fun advanceOnDisplayFrames(onAdvance: (elapsedNanos: Long) -> Boolean) {
+internal suspend fun advanceOnDisplayFrames(
+    halfRate: Boolean = false,
+    onAdvance: (elapsedNanos: Long) -> Boolean
+) {
     val motionScale = currentCoroutineContext()[MotionDurationScale]
     val durationScale = { motionScale?.scaleFactor ?: 1f }
     var isRunning = true
     while (isRunning) {
         var previousNanos = -1L
+        var skipNext = false
         val onVsync: (Long) -> Boolean = { frameNanos ->
             val scale = durationScale()
             if (scale > 0f) {
-                val sinceNanos = previousNanos
-                previousNanos = frameNanos
-                if (sinceNanos >= 0L) {
-                    val stepNanos = (frameNanos - sinceNanos).coerceAtMost(MaxStepNanos)
-                    isRunning = onAdvance((stepNanos / scale).toLong())
+                val shouldEmit = if (halfRate) {
+                    val emit = !skipNext
+                    skipNext = !skipNext
+                    emit
+                } else {
+                    true
+                }
+                if (shouldEmit) {
+                    val sinceNanos = previousNanos
+                    previousNanos = frameNanos
+                    if (sinceNanos >= 0L) {
+                        val stepNanos = (frameNanos - sinceNanos).coerceAtMost(MaxStepNanos)
+                        isRunning = onAdvance((stepNanos / scale).toLong())
+                    }
                 }
             }
             isRunning && scale > 0f
@@ -202,16 +230,21 @@ internal suspend fun advanceOnDisplayFrames(onAdvance: (elapsedNanos: Long) -> B
 }
 
 /**
- * Runs from 0 to 1 every [periodMillis] and wraps, synced to every display vsync (no 60-on-144 Hz
- * cadence judder). Pauses automatically while [!running] or [LocalCoveredByPlayer] is true.
+ * Runs from 0 to 1 every [periodMillis] and wraps, synced to every display vsync (or clean
+ * half-vsync cadence in Battery Saver, with zero 60-on-144 Hz judder). Pauses automatically while
+ * [!running], app is in background, or [LocalCoveredByPlayer] is true.
  */
 @Composable
 internal fun rememberDisplayLoopingPhase(running: Boolean, periodMillis: Int): FloatState {
     val phase = remember { mutableFloatStateOf(0f) }
-    val isMoving = running && !LocalCoveredByPlayer.current.value
-    LaunchedEffect(isMoving, periodMillis) {
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val isPowerSaveMode = LocalPowerSaveMode.current
+    val isMoving = running &&
+        lifecycleState.isAtLeast(Lifecycle.State.STARTED) &&
+        !LocalCoveredByPlayer.current.value
+    LaunchedEffect(isMoving, periodMillis, isPowerSaveMode) {
         if (!isMoving) return@LaunchedEffect
-        advanceOnDisplayFrames { elapsedNanos ->
+        advanceOnDisplayFrames(halfRate = isPowerSaveMode) { elapsedNanos ->
             phase.floatValue = (phase.floatValue + elapsedNanos / (periodMillis * NanosPerMilli)) % 1f
             true
         }

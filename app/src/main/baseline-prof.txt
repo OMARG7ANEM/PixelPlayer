@@ -29,12 +29,22 @@ HSPLcom/pixel/player/presentation/components/subcomps/**->**(**)**
 HSPLcom/pixel/player/presentation/components/snapping/**->**(**)**
 HSPLcom/pixel/player/presentation/components/*UnifiedPlayer**->**(**)**
 HSPLcom/pixel/player/presentation/components/*PlayerInternalNavigationBar**->**(**)**
+HSPLcom/pixel/player/presentation/components/*PlayerNavigationRail**->**(**)**
+HSPLcom/pixel/player/presentation/components/*AppSidebarDrawer**->**(**)**
+HSPLcom/pixel/player/presentation/components/*SyncedSlider**->**(**)**
+HSPLcom/pixel/player/presentation/components/*SmoothSlider**->**(**)**
+HSPLcom/pixel/player/presentation/components/*BlurEffectCache**->**(**)**
+HSPLcom/pixel/player/presentation/components/*Library**->**(**)**
 HSPLcom/pixel/player/presentation/components/*Queue**->**(**)**
 HSPLcom/pixel/player/presentation/components/*Lyric**->**(**)**
 HSPLcom/pixel/player/presentation/components/*AlbumCarousel**->**(**)**
 HSPLcom/pixel/player/presentation/components/*Wavy**->**(**)**
 HSPLcom/pixel/player/presentation/components/*MarqueeText**->**(**)**
 HSPLcom/pixel/player/presentation/components/*HalfResolutionBlur**->**(**)**
+HSPLcom/pixel/player/utils/HighRefreshRateHelper**->**(**)**
+HSPLcom/pixel/player/utils/CoilBitmapLoader**->**(**)**
+HSPLcom/pixel/player/utils/PhoneOrientationPolicy**->**(**)**
+HSPLcom/pixel/player/data/preferences/AnimationSpeed**->**(**)**
 
 # Shared by most screens
 HSPLcom/pixel/player/presentation/components/collage/**->**(**)**

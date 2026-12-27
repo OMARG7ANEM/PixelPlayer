@@ -106,6 +106,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import com.pixel.player.ui.theme.LocalAnimationSpeed
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -901,11 +903,15 @@ fun LibraryScreen(
     val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
 
     val dm = LocalPixelPlayerDarkTheme.current
+    val animationSpeed = LocalAnimationSpeed.current
 
     val iconRotation = transition.animateFloat(
         label = "Action Button Icon Rotation",
         transitionSpec = {
-            tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            tween(
+                durationMillis = animationSpeed.scaledDuration(300),
+                easing = FastOutSlowInEasing
+            )
         }
     ) { page ->
         when (tabTitles.getOrNull(page)?.toLibraryTabIdOrNull()) {
@@ -1048,7 +1054,9 @@ fun LibraryScreen(
                                             ),
                                             animationSpec = androidx.compose.animation.core.spring(
                                                 dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
-                                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                                                stiffness = animationSpeed.scaledStiffness(
+                                                    androidx.compose.animation.core.Spring.StiffnessMediumLow
+                                                )
                                             )
                                         )
                                     }
@@ -1623,13 +1631,25 @@ fun LibraryScreen(
                         }
 
                         Box(modifier = Modifier.fillMaxSize()) {
+                            // Stage offscreen tab warming across idle frames so opening the Library
+                            // panel composes only the active tab on Frame 1 (zero first-open hitch),
+                            // while neighboring tabs warm silently right after for instant swipes.
+                            var warmedBeyondPages by rememberSaveable { mutableIntStateOf(0) }
+                            LaunchedEffect(Unit) {
+                                if (warmedBeyondPages < 2) {
+                                    repeat(2) { withFrameNanos { } }
+                                    warmedBeyondPages = 1
+                                    repeat(3) { withFrameNanos { } }
+                                    warmedBeyondPages = 2
+                                }
+                            }
                             HorizontalPager(
                                 state = pagerState,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = 8.dp),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = 2,
+                                beyondViewportPageCount = warmedBeyondPages,
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
