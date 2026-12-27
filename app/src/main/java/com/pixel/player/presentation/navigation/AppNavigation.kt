@@ -167,38 +167,32 @@ fun AppNavigation(
             composable(Screen.Home.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     Box(modifier = mainTabModifier) {
-                        ProvideScreenSideMargins(maxContentWidth = HomeContentMaxWidth) {
-                            HomeScreen(
-                                navController = navController,
-                                paddingValuesParent = paddingValues,
-                                playerViewModel = playerViewModel,
-                                onOpenSidebar = onOpenSidebar
-                            )
-                        }
+                        HomeScreen(
+                            navController = navController,
+                            paddingValuesParent = paddingValues,
+                            playerViewModel = playerViewModel,
+                            onOpenSidebar = onOpenSidebar
+                        )
                     }
                 }
             }
             composable(Screen.Search.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     Box(modifier = mainTabModifier) {
-                        ProvideScreenSideMargins(maxContentWidth = SongListMaxWidth) {
-                            SearchScreen(
-                                paddingValues = paddingValues,
-                                playerViewModel = playerViewModel,
-                                navController = navController,
-                                onSearchBarActiveChange = onSearchBarActiveChange
-                            )
-                        }
+                        SearchScreen(
+                            paddingValues = paddingValues,
+                            playerViewModel = playerViewModel,
+                            navController = navController,
+                            onSearchBarActiveChange = onSearchBarActiveChange
+                        )
                     }
                 }
             }
             composable(Screen.Library.route) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     Box(modifier = mainTabModifier) {
-                        ProvideScreenSideMargins(maxContentWidth = SongListMaxWidth) {
-                            ShimmerHost {
-                                LibraryScreen(navController = navController, playerViewModel = playerViewModel)
-                            }
+                        ShimmerHost {
+                            LibraryScreen(navController = navController, playerViewModel = playerViewModel)
                         }
                     }
                 }
@@ -314,7 +308,7 @@ fun AppNavigation(
                 }
             }
             composable(Screen.DailyMixScreen.route) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     DailyMixScreen(
                         playerViewModel = playerViewModel,
                         navController = navController
@@ -322,7 +316,7 @@ fun AppNavigation(
                 }
             }
             composable(Screen.RecentlyPlayed.route) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     RecentlyPlayedScreen(
                         playerViewModel = playerViewModel,
                         navController = navController
@@ -330,7 +324,7 @@ fun AppNavigation(
                 }
             }
             composable(Screen.Radio.route) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     RadioScreen(
                         navController = navController,
                         playerViewModel = playerViewModel
@@ -343,7 +337,7 @@ fun AppNavigation(
                     navArgument(StatsViewModel.RANGE_ARG) { type = NavType.StringType; nullable = true; defaultValue = null }
                 )
             ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = StatsContentMaxWidth) {
+                ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                     StatsScreen(
                         navController = navController,
                         playerViewModel = playerViewModel
@@ -387,7 +381,7 @@ fun AppNavigation(
                 val playlistId = entry.arguments?.getString("playlistId")
                 val playlistViewModel: PlaylistViewModel = hiltViewModel()
                 if (playlistId != null) {
-                    ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                    ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                         PlaylistDetailScreen(
                             playlistId = playlistId,
                             playerViewModel = playerViewModel,
@@ -411,7 +405,7 @@ fun AppNavigation(
             ) { entry ->
                 val genreId = entry.arguments?.getString("genreId")
                 if (genreId != null) {
-                    ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this, contentMaxWidth = SongListMaxWidth) {
+                    ScreenWrapper(navController = navController, playerViewModel = playerViewModel, animatedVisibilityScope = this) {
                         GenreDetailScreen(
                             navController = navController,
                             genreId = genreId,

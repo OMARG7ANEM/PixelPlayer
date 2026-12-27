@@ -104,6 +104,11 @@ data class SettingsUiState(
     val keepScreenAwakeWhilePlaying: Boolean = false,
     val resumeOnHeadsetReconnect: Boolean = false,
     val continueWhereYouLeft: Boolean = true,
+    val continueWhereYouLeftAsk: Boolean = true,
+    val keepLongTracksOutOfMixes: Boolean = true,
+    val longTrackMixThresholdMinutes: Int = 90,
+    val skipBackSeconds: Int = 15,
+    val skipForwardSeconds: Int = 30,
     val bluetoothAutoPlay: Boolean = false,
     val bluetoothAutoPlaySource: AutoPlaySource = AutoPlaySource.DEFAULT,
     val qsTilePlaySource: AutoPlaySource = AutoPlaySource.DEFAULT,
@@ -502,6 +507,36 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.continueWhereYouLeftFlow.collect { enabled ->
                 _uiState.update { it.copy(continueWhereYouLeft = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.continueWhereYouLeftAskFlow.collect { ask ->
+                _uiState.update { it.copy(continueWhereYouLeftAsk = ask) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.keepLongTracksOutOfMixesFlow.collect { enabled ->
+                _uiState.update { it.copy(keepLongTracksOutOfMixes = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.longTrackMixThresholdMinutesFlow.collect { minutes ->
+                _uiState.update { it.copy(longTrackMixThresholdMinutes = minutes) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.skipBackSecondsFlow.collect { seconds ->
+                _uiState.update { it.copy(skipBackSeconds = seconds) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.skipForwardSecondsFlow.collect { seconds ->
+                _uiState.update { it.copy(skipForwardSeconds = seconds) }
             }
         }
 
@@ -906,6 +941,36 @@ class SettingsViewModel @Inject constructor(
     fun setContinueWhereYouLeft(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setContinueWhereYouLeft(enabled)
+        }
+    }
+
+    fun setContinueWhereYouLeftAsk(ask: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setContinueWhereYouLeftAsk(ask)
+        }
+    }
+
+    fun setKeepLongTracksOutOfMixes(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setKeepLongTracksOutOfMixes(enabled)
+        }
+    }
+
+    fun setLongTrackMixThresholdMinutes(minutes: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLongTrackMixThresholdMinutes(minutes)
+        }
+    }
+
+    fun setSkipBackSeconds(seconds: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSkipBackSeconds(seconds)
+        }
+    }
+
+    fun setSkipForwardSeconds(seconds: Int) {
+        viewModelScope.launch {
+            userPreferencesRepository.setSkipForwardSeconds(seconds)
         }
     }
 

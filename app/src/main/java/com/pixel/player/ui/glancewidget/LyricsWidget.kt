@@ -166,11 +166,13 @@ private fun LyricsWidgetContent(context: Context, playerInfo: PlayerInfo, lines:
                     }
                 }
             }
-            Spacer(GlanceModifier.width(8.dp))
-            LyricsPlayButton(playerInfo.isPlaying)
+            if (!roomy) {
+                Spacer(GlanceModifier.width(8.dp))
+                LyricsPlayButton(playerInfo.isPlaying)
+            }
         }
 
-        Spacer(GlanceModifier.height(if (roomy) 14.dp else 8.dp))
+        Spacer(GlanceModifier.height(if (roomy) 12.dp else 8.dp))
 
         LyricLines(
             current = current,
@@ -184,11 +186,46 @@ private fun LyricsWidgetContent(context: Context, playerInfo: PlayerInfo, lines:
                     onClick = openPlayer,
                     rippleOverride = R.drawable.widget_header_ripple_16
                 ),
-            currentSize = if (roomy) 22 else 18,
+            currentSize = if (roomy) 21 else 18,
             currentLines = if (roomy) 3 else 2,
-            nextSize = if (roomy) 16 else 14,
+            nextSize = if (roomy) 15 else 14,
             nextLines = if (roomy) 2 else 1
         )
+
+        if (roomy) {
+            Spacer(GlanceModifier.height(10.dp))
+            LeftToRightRow(
+                modifier = GlanceModifier.fillMaxWidth().height(46.dp),
+                gap = 8.dp,
+                items = listOf(
+                    {
+                        PreviousButton(
+                            modifier = GlanceModifier.defaultWeight().height(46.dp),
+                            backgroundColor = colors.secondaryContainer,
+                            iconColor = colors.onSecondaryContainer,
+                            cornerRadius = 16.dp
+                        )
+                    },
+                    {
+                        PlayPauseButton(
+                            modifier = GlanceModifier.defaultWeight().height(46.dp),
+                            isPlaying = playerInfo.isPlaying,
+                            backgroundColor = colors.primary,
+                            iconColor = colors.onPrimary,
+                            cornerRadius = if (playerInfo.isPlaying) 14.dp else 24.dp
+                        )
+                    },
+                    {
+                        NextButton(
+                            modifier = GlanceModifier.defaultWeight().height(46.dp),
+                            backgroundColor = colors.secondaryContainer,
+                            iconColor = colors.onSecondaryContainer,
+                            cornerRadius = 16.dp
+                        )
+                    }
+                )
+            )
+        }
     }
 }
 

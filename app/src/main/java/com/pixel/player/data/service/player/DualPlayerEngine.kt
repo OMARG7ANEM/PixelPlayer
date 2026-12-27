@@ -44,6 +44,7 @@ import androidx.media3.extractor.mp3.Mp3Extractor
 import androidx.media3.extractor.ts.AdtsExtractor
 import androidx.media3.extractor.flac.FlacExtractor
 import com.pixel.player.data.diagnostics.PerformanceMetrics
+import com.pixel.player.data.equalizer.AudioVisualizerBus
 import com.pixel.player.data.equalizer.EqualizerAudioSink
 import com.pixel.player.data.equalizer.EqualizerManager
 import com.pixel.player.data.model.AudioOutputMode
@@ -607,8 +608,8 @@ class DualPlayerEngine @Inject constructor(
         get() = shouldEnableAudioOffloadForMode(
             audioOffloadAvailableForSession = audioOffloadEnabled,
             audioOutputMode = audioOutputMode,
-            // Skip silence and session effects (rhythm haptics) both need decoded PCM.
-            audioEffectsEnabled = effectsNeedPcm || skipSilenceEnabled || rhythmHapticsActive,
+            // Skip silence, session effects (rhythm haptics), and the live visualizer need decoded PCM.
+            audioEffectsEnabled = effectsNeedPcm || skipSilenceEnabled || rhythmHapticsActive || visualizerActive,
             crossfadeEnabled = crossfadeEnabled,
             abLoopActive = _abLoopActive.value,
             bluetoothAudioOutputActive = bluetoothAudioOutputActive,
@@ -639,6 +640,9 @@ class DualPlayerEngine @Inject constructor(
     /** A HapticGenerator is attached to the shared session; it only sees PCM playback. */
     @Volatile
     private var rhythmHapticsActive = false
+    /** Full-screen visualizer UI is open and reading PCM from EqualizerAudioSink. */
+    @Volatile
+    private var visualizerActive = false
     private var hapticChannelsMuted = true
     private var audioEffectsOffloadJob: Job? = null
     private val transitionRunTracker = TransitionRunTracker()
@@ -964,12 +968,16 @@ class DualPlayerEngine @Inject constructor(
      */
     var incomingTrackReplayGainVolume: Float? = null
 
+    /** Independent in-app volume multiplier (0f..1f) separate from system media volume. */
+    @Volatile
+    private var appVolume: Float = 1f
+
     /** Master volume (ReplayGain or user) captured when a crossfade starts; null otherwise. */
     private var volumeBeforeTransition: Float? = null
 
     /** Where the incoming song's volume ends up: the outgoing one's until it has its own. */
     private val incomingVolume: Float
-        get() = (incomingTrackReplayGainVolume ?: volumeBeforeTransition ?: 1f).coerceIn(0f, 1f)
+        get() = ((incomingTrackReplayGainVolume ?: volumeBeforeTransition ?: 1f) * appVolume).coerceIn(0f, 1f)
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
@@ -1330,6 +1338,9 @@ class DualPlayerEngine @Inject constructor(
 
         builtOutputMode = effectiveAudioOutputMode
         playerA = buildPlayer()
+        playerA.volume = appVolume
+        AudioVisualizerBus.onActiveChanged = ::setVisualizerActive
+        setVisualizerActive(AudioVisualizerBus.isActive)
 
         addMasterPlayerListeners(playerA)
 
@@ -1556,6 +1567,9 @@ class DualPlayerEngine @Inject constructor(
 
         builtOutputMode = effectiveAudioOutputMode
         playerA = buildPlayer()
+        playerA.volume = appVolume
+        AudioVisualizerBus.onActiveChanged = ::setVisualizerActive
+        setVisualizerActive(AudioVisualizerBus.isActive)
 
         addMasterPlayerListeners(playerA)
         playerA.volume = state.volume
@@ -2117,6 +2131,39 @@ class DualPlayerEngine @Inject constructor(
         refreshAudioOffloadPreferences()
     }
 
+    /** Owned by AudioVisualizerBus: temporarily disables offload while the visualizer UI is open. */
+    fun setVisualizerActive(active: Boolean) {
+        if (visualizerActive == active) return
+        visualizerActive = active
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            refreshAudioOffloadPreferences()
+        } else {
+            Handler(Looper.getMainLooper()).post { refreshAudioOffloadPreferences() }
+        }
+    }
+
+    /** Independent in-app volume (0f..1f) applied directly to ExoPlayer without altering system volume. */
+    fun setAppVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        if (appVolume == clamped) return
+        appVolume = clamped
+        val apply = {
+            if (::playerA.isInitialized) {
+                playerA.volume = clamped
+            }
+            if (crossfade == CrossfadeState.IDLE) {
+                playerB?.volume = clamped
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            apply()
+        } else {
+            Handler(Looper.getMainLooper()).post(apply)
+        }
+    }
+
+    fun getAppVolume(): Float = appVolume
+
     /**
      * Owned by RhythmHapticsController: Android 15 and later silence its effect on audio that
      * mutes haptic channels. Off by default, because some files carry vibration of their own.
@@ -2672,6 +2719,8 @@ class DualPlayerEngine @Inject constructor(
     }
 
     fun release() {
+        AudioVisualizerBus.onActiveChanged = null
+        visualizerActive = false
         sessionPauseFadeCanceller = null
         invalidateActiveTransition()
         unregisterBluetoothOffloadMonitor()

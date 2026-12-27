@@ -106,10 +106,49 @@ internal class PlayerInfoWidgets(private val context: Context) : PlayerWidgetBoa
         }
     }
 
-    private companion object {
-        const val PRELOAD_TIMEOUT_MS = 120L
+    companion object {
+        private const val PRELOAD_TIMEOUT_MS = 120L
 
-        val entries = listOf(
+        /**
+         * Optimistically flips toggle state on the tapped widget immediately (~15ms) while
+         * [MusicService] processes the command, so Play/Pause/Shuffle/Repeat/Favorite morph
+         * instantly without waiting for the service round-trip or pause fade.
+         */
+        suspend fun applyOptimisticToggle(
+            context: Context,
+            glanceId: GlanceId,
+            action: String
+        ) = withContext(Dispatchers.IO) {
+            val manager = GlanceAppWidgetManager(context)
+            val appWidgetId = runCatching { manager.getAppWidgetId(glanceId) }.getOrNull() ?: return@withContext
+            val provider = AppWidgetManager.getInstance(context)?.getAppWidgetInfo(appWidgetId)?.provider
+                ?: return@withContext
+            val widget = entries.firstOrNull { it.receiver.name == provider.className }?.widget
+                ?: return@withContext
+
+            PlayerInfoStateDefinition.of(context).updateData { current ->
+                when (action) {
+                    PlayerActions.PLAY_PAUSE ->
+                        if (current.songTitle.isNotEmpty()) current.copy(isPlaying = !current.isPlaying) else current
+                    PlayerActions.SHUFFLE ->
+                        current.copy(isShuffleEnabled = !current.isShuffleEnabled)
+                    PlayerActions.REPEAT -> {
+                        val nextMode = when (current.repeatMode) {
+                            androidx.media3.common.Player.REPEAT_MODE_OFF -> androidx.media3.common.Player.REPEAT_MODE_ONE
+                            androidx.media3.common.Player.REPEAT_MODE_ONE -> androidx.media3.common.Player.REPEAT_MODE_ALL
+                            else -> androidx.media3.common.Player.REPEAT_MODE_OFF
+                        }
+                        current.copy(repeatMode = nextMode)
+                    }
+                    PlayerActions.FAVORITE ->
+                        if (current.mediaId.isNotEmpty()) current.copy(isFavorite = !current.isFavorite) else current
+                    else -> current
+                }
+            }
+            runCatching { widget.update(context, glanceId) }
+        }
+
+        private val entries = listOf(
             Entry(PixelPlayerGlanceWidget(), PixelPlayerGlanceWidgetReceiver::class.java, ::playerWidgetCovers),
             Entry(BarWidget4x1(), BarWidget4x1Receiver::class.java) { WidgetCoverShapes(BarMetrics.COVER_SHAPE) },
             Entry(ControlWidget4x2(), ControlWidget4x2Receiver::class.java) {

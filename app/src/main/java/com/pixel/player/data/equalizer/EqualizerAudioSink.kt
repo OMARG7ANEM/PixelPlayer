@@ -90,7 +90,13 @@ class EqualizerAudioSink(
     }
 
     override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
-        val forwarded = if (buffer === pendingInput) pendingForwarded!! else prepare(buffer)
+        val isFreshBuffer = buffer !== pendingInput
+        val forwarded = if (isFreshBuffer) prepare(buffer) else pendingForwarded!!
+        if (isFreshBuffer && AudioVisualizerBus.isActive && encoding != C.ENCODING_INVALID) {
+            val tapEncoding = if (outputEncoding != C.ENCODING_INVALID) outputEncoding else encoding
+            val tapChannels = if (downmixLayout != null) 2 else channelCount
+            AudioVisualizerBus.offerPcm(forwarded, tapEncoding, tapChannels)
+        }
         pendingInput = buffer
         pendingForwarded = forwarded
         if (!super.handleBuffer(forwarded, presentationTimeUs, encodedAccessUnitCount)) return false

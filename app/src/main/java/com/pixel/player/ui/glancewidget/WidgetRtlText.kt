@@ -34,6 +34,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.pixel.player.R
 import java.io.File
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -89,10 +90,13 @@ internal fun WidgetText(
     val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
     val isBold = fontWeight == FontWeight.Bold || fontWeight == FontWeight.Medium
     val colorArgb = color.getColor(context).toArgb()
+    // Reserve a modest safety inset so launcher cell padding or density rounding never clips
+    // the leading right-hand Arabic glyph on phones.
+    val safeMaxWidthPx = ((maxWidthDp.value - 10f).coerceAtLeast(32f) * density).roundToInt()
     val bitmap = WidgetRtlTextCache.render(
         context = context,
         text = text,
-        maxWidthPx = (maxWidthDp.value * density).roundToInt().coerceAtLeast(32),
+        maxWidthPx = safeMaxWidthPx,
         fontSizeSp = fontSize.value,
         colorArgb = colorArgb,
         bold = isBold,
@@ -184,13 +188,33 @@ private object WidgetRtlTextCache {
                 .setMaxLines(maxLines)
                 .build()
 
+            val padH = (3f * metrics.density).roundToInt().coerceAtLeast(3)
             val padV = (2f * metrics.density).roundToInt().coerceAtLeast(2)
-            val width = maxWidthPx.coerceAtLeast(1)
+
+            // Crop tightly to the actual rendered glyph bounds rather than padding out to
+            // maxWidthPx. That prevents RTL text from floating far away from album art on wide
+            // tablets AND guarantees zero right-edge glyph cropping on compact phone widths.
+            var minLeft = Float.MAX_VALUE
+            var maxRight = 0f
+            for (line in 0 until layout.lineCount) {
+                val left = layout.getLineLeft(line)
+                val right = layout.getLineRight(line)
+                if (left < minLeft) minLeft = left
+                if (right > maxRight) maxRight = right
+            }
+            if (minLeft == Float.MAX_VALUE || maxRight <= minLeft) {
+                minLeft = 0f
+                maxRight = maxWidthPx.toFloat()
+            }
+            val contentWidth = ceil((maxRight - minLeft).coerceAtLeast(1f))
+                .toInt()
+                .coerceAtMost(maxWidthPx)
+            val width = (contentWidth + padH * 2).coerceAtLeast(1)
             val height = (layout.height + padV * 2).coerceAtLeast(1)
             val bitmap = createBitmap(width, height)
             val canvas = Canvas(bitmap)
             canvas.save()
-            canvas.translate(0f, padV.toFloat())
+            canvas.translate(-minLeft + padH.toFloat(), padV.toFloat())
             layout.draw(canvas)
             canvas.restore()
             cache.put(key, bitmap)

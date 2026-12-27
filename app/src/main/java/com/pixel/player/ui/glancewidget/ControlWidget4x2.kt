@@ -81,7 +81,7 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         SongText(playerInfo, colors, metrics, textWidth, context, GlanceModifier.defaultWeight())
                     }
                     Spacer(GlanceModifier.width(8.dp))
-                    Controls(playerInfo, colors, GlanceModifier) {
+                    Controls(playerInfo, colors, metrics, GlanceModifier) {
                         GlanceModifier.size(width = 44.dp, height = metrics.buttonHeight)
                     }
                 }
@@ -103,13 +103,13 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         AlbumArtImage(cover = rememberCover(playerInfo), shape = metrics.coverShape)
-                        Spacer(GlanceModifier.width(10.dp))
+                        Spacer(GlanceModifier.width(if (metrics.isTabletLarge) 16.dp else 10.dp))
                         SongText(playerInfo, colors, metrics, textWidth, context, GlanceModifier.defaultWeight())
                     }
 
                     Spacer(GlanceModifier.defaultWeight())
 
-                    Controls(playerInfo, colors, GlanceModifier.fillMaxWidth()) {
+                    Controls(playerInfo, colors, metrics, GlanceModifier.fillMaxWidth()) {
                         GlanceModifier.defaultWeight().height(metrics.buttonHeight)
                     }
                 }
@@ -130,16 +130,25 @@ class ControlWidget4x2 : GlanceAppWidget() {
             WidgetText(
                 text = playerInfo.songTitle.ifEmpty { "PixelPlayer" },
                 maxWidthDp = maxWidthDp,
-                fontSize = if (metrics.titleLines > 1) 16.sp else 14.sp,
+                fontSize = when {
+                    metrics.isTabletLarge -> 19.sp
+                    metrics.titleLines > 1 -> 16.sp
+                    else -> 14.sp
+                },
                 fontWeight = FontWeight.Bold,
                 color = colors.onSurface,
                 maxLines = metrics.titleLines
             )
             if (metrics.showArtist) {
+                if (metrics.isTabletLarge) Spacer(GlanceModifier.height(4.dp))
                 WidgetText(
                     text = playerInfo.artistName.ifEmpty { context.getString(R.string.widget_tap_to_open) },
                     maxWidthDp = maxWidthDp,
-                    fontSize = if (metrics.titleLines > 1) 14.sp else 12.sp,
+                    fontSize = when {
+                        metrics.isTabletLarge -> 15.sp
+                        metrics.titleLines > 1 -> 14.sp
+                        else -> 12.sp
+                    },
                     color = colors.artist,
                     maxLines = 1
                 )
@@ -151,24 +160,28 @@ class ControlWidget4x2 : GlanceAppWidget() {
     private fun Controls(
         playerInfo: PlayerInfo,
         colors: WidgetColors,
+        metrics: ControlMetrics,
         modifier: GlanceModifier,
         buttonModifier: RowScope.() -> GlanceModifier,
     ) {
         val navCornerRadius = 16.dp
+        val iconSize = if (metrics.isTabletLarge) 24.dp else 20.dp
+        val playIconSize = if (metrics.isTabletLarge) 26.dp else 22.dp
         val isPlaying = playerInfo.isPlaying
         val isShuffleEnabled = playerInfo.isShuffleEnabled
         val isRepeating = playerInfo.repeatMode != Player.REPEAT_MODE_OFF
 
         LeftToRightRow(
             modifier = modifier,
-            gap = 6.dp,
+            gap = if (metrics.isTabletLarge) 10.dp else 6.dp,
             items = listOf(
                 {
                     ShuffleButton(
                         modifier = buttonModifier(),
                         backgroundColor = if (isShuffleEnabled) colors.onSurface else colors.prevNextBackground,
                         iconColor = if (isShuffleEnabled) colors.surface else colors.prevNextIcon,
-                        cornerRadius = if (isShuffleEnabled) 14.dp else 24.dp
+                        cornerRadius = if (isShuffleEnabled) 14.dp else 24.dp,
+                        iconSize = iconSize
                     )
                 },
                 {
@@ -176,7 +189,8 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         modifier = buttonModifier(),
                         backgroundColor = colors.prevNextBackground,
                         iconColor = colors.prevNextIcon,
-                        cornerRadius = navCornerRadius
+                        cornerRadius = navCornerRadius,
+                        iconSize = iconSize
                     )
                 },
                 {
@@ -185,7 +199,8 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         isPlaying = isPlaying,
                         backgroundColor = colors.playPauseBackground,
                         iconColor = colors.playPauseIcon,
-                        cornerRadius = if (isPlaying) 14.dp else 24.dp
+                        cornerRadius = if (isPlaying) 14.dp else 24.dp,
+                        iconSize = playIconSize
                     )
                 },
                 {
@@ -193,7 +208,8 @@ class ControlWidget4x2 : GlanceAppWidget() {
                         modifier = buttonModifier(),
                         backgroundColor = colors.prevNextBackground,
                         iconColor = colors.prevNextIcon,
-                        cornerRadius = navCornerRadius
+                        cornerRadius = navCornerRadius,
+                        iconSize = iconSize
                     )
                 },
                 {
@@ -206,7 +222,8 @@ class ControlWidget4x2 : GlanceAppWidget() {
                             R.drawable.rounded_repeat_24
                         },
                         iconColor = if (isRepeating) colors.surface else colors.prevNextIcon,
-                        cornerRadius = if (isRepeating) 14.dp else 24.dp
+                        cornerRadius = if (isRepeating) 14.dp else 24.dp,
+                        iconSize = iconSize
                     )
                 }
             )

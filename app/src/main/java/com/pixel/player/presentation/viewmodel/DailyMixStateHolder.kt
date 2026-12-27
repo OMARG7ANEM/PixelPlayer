@@ -213,7 +213,13 @@ class DailyMixStateHolder @Inject constructor(
         val replacementsBefore = synchronized(dailyMixLock) { dailyMixReplacements }
         val replacedDailyIds = if (regenerate) _dailyMixSongs.value.idSet() else null
         val replacedYourIds = if (regenerate) _yourMixSongs.value.idSet() else null
-        val allSongs = mixPreferences.mixExclusions().filter(musicRepository.getAllSongsOnce())
+        val keepLongOut = userPreferencesRepository.keepLongTracksOutOfMixesFlow.first()
+        val longThresholdMs = userPreferencesRepository.longTrackMixThresholdMinutesFlow.first() * 60_000L
+        val allSongs = mixPreferences.mixExclusions()
+            .filter(musicRepository.getAllSongsOnce())
+            .let { songs ->
+                if (keepLongOut) songs.filter { it.duration < longThresholdMs } else songs
+            }
         if (allSongs.isNotEmpty()) {
             val favoriteIds = musicRepository.getFavoriteSongIdsOnce()
 

@@ -214,18 +214,38 @@ internal data class ControlMetrics(
     val isSingleRow: Boolean,
     val titleLines: Int,
     val showArtist: Boolean,
+    val isTabletLarge: Boolean = false,
 ) {
-    val coverShape: WidgetCoverShape get() = square(cover, min(16.dp, cover / 3))
+    val coverShape: WidgetCoverShape get() = square(cover, min(20.dp, cover / 3))
 }
 
 private val CONTROL_COVER = 80.dp
+private val CONTROL_TABLET_MAX_COVER = 120.dp
 private val CONTROL_BUTTON_HEIGHT = 48.dp
+private val CONTROL_TABLET_BUTTON_HEIGHT = 56.dp
 private val CONTROL_LOW_BUTTON_HEIGHT = 40.dp
 internal val CONTROL_LOW_GAP = 6.dp
 private val CONTROL_SINGLE_ROW_WIDTH = 460.dp
 private val CONTROL_ARTIST_MIN_HEIGHT = 36.dp
 
 internal fun controlMetrics(size: DpSize): ControlMetrics {
+    // Large tablet widgets (e.g. Xiaomi Pad 8 4x2+): scale cover, text, and controls cleanly
+    // to fill the card proportionally instead of leaving an empty void with tiny phone artwork.
+    if (size.width >= 420.dp && size.height >= 180.dp) {
+        val padding = 20.dp
+        val buttonHeight = CONTROL_TABLET_BUTTON_HEIGHT
+        val cover = (size.height - padding * 2 - buttonHeight - 16.dp)
+            .coerceIn(CONTROL_COVER, CONTROL_TABLET_MAX_COVER)
+        return ControlMetrics(
+            padding = padding,
+            cover = cover,
+            buttonHeight = buttonHeight,
+            isSingleRow = false,
+            titleLines = 2,
+            showArtist = true,
+            isTabletLarge = true,
+        )
+    }
     if (size.height >= 160.dp) {
         return ControlMetrics(16.dp, CONTROL_COVER, CONTROL_BUTTON_HEIGHT, false, titleLines = 2, showArtist = true)
     }

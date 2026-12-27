@@ -235,7 +235,8 @@ fun ShuffleButton(
     modifier: GlanceModifier,
     backgroundColor: ColorProvider,
     iconColor: ColorProvider,
-    cornerRadius: Dp
+    cornerRadius: Dp,
+    iconSize: Dp = 20.dp
 ) {
     val context = LocalContext.current
     WidgetIconButton(
@@ -245,6 +246,7 @@ fun ShuffleButton(
         iconColor = iconColor,
         imageProvider = ImageProvider(R.drawable.rounded_shuffle_24),
         contentDescription = context.getString(R.string.shortcut_shuffle_short),
+        iconSize = iconSize,
         cornerRadius = cornerRadius
     )
 }
@@ -255,7 +257,8 @@ fun RepeatButton(
     backgroundColor: ColorProvider,
     iconRes: Int,
     iconColor: ColorProvider,
-    cornerRadius: Dp
+    cornerRadius: Dp,
+    iconSize: Dp = 20.dp
 ) {
     val context = LocalContext.current
     WidgetIconButton(
@@ -265,6 +268,7 @@ fun RepeatButton(
         iconColor = iconColor,
         imageProvider = ImageProvider(iconRes),
         contentDescription = context.getString(R.string.cd_repeat),
+        iconSize = iconSize,
         cornerRadius = cornerRadius
     )
 }

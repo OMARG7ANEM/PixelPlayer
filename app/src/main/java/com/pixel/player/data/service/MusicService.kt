@@ -425,6 +425,7 @@ class MusicService : MediaLibraryService() {
     private var resumeOnHeadsetReconnectEnabled = false
     /** Continue where you left: each audio resumes from its own saved position. */
     private var continueWhereYouLeftEnabled = true
+    private var continueWhereYouLeftAskEnabled = true
     private val trackResumePositions = LinkedHashMap<String, Long>()
     private val pendingTrackResumeUpdates = LinkedHashMap<String, Long?>()
     private var resumePositionPersistJob: Job? = null
@@ -796,8 +797,26 @@ class MusicService : MediaLibraryService() {
                 if (!enabled) {
                     pendingResumeSeekMediaId = null
                     pendingResumeSeekPositionMs = 0L
+                    TrackResumePromptBus.clear()
                 }
             }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.continueWhereYouLeftAskFlow.collect { ask ->
+                continueWhereYouLeftAskEnabled = ask
+                if (!ask) TrackResumePromptBus.clear()
+            }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.appVolumeFlow.collect { volume ->
+                engine.setAppVolume(volume)
+            }
+        }
+
+        TrackResumePromptBus.onClearSavedPosition = { mediaId ->
+            clearTrackResumePosition(mediaId, immediate = true)
         }
 
         serviceScope.launch {
@@ -1730,6 +1749,8 @@ class MusicService : MediaLibraryService() {
             stagedQueueRestore = null
             playbackSnapshotPersistJob?.cancel()
             resumePositionPersistJob?.cancel()
+            TrackResumePromptBus.onClearSavedPosition = null
+            TrackResumePromptBus.clear()
             mediaSessionButtonRefreshJob?.cancel()
             runDestroyStep("release player widgets") { playerWidgets.release() }
             runDestroyStep("unregister headset monitor") { unregisterHeadsetReconnectMonitor() }
@@ -1979,6 +2000,7 @@ class MusicService : MediaLibraryService() {
             if (isUserSeek && oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
                 val seekPlayer = engine.presentedPlayer
                 val currentId = seekPlayer.currentMediaItem?.mediaId
+                TrackResumePromptBus.clear(currentId)
                 if (pendingResumeSeekMediaId == currentId) {
                     pendingResumeSeekMediaId = null
                     pendingResumeSeekPositionMs = 0L
@@ -2937,6 +2959,7 @@ class MusicService : MediaLibraryService() {
         lastDiscontinuitySavedMediaId = null
         pendingResumeSeekMediaId = null
         pendingResumeSeekPositionMs = 0L
+        TrackResumePromptBus.clear()
 
         if (previousMediaId != null && !sameAudio && !alreadyHandledByDiscontinuity) {
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -2967,6 +2990,16 @@ class MusicService : MediaLibraryService() {
         if (savedPositionMs < RESUME_MIN_POSITION_MS) return
         if (newDurationMs > 0L && savedPositionMs >= newDurationMs - RESUME_END_MARGIN_MS) {
             clearTrackResumePosition(newMediaId)
+            return
+        }
+        if (continueWhereYouLeftAskEnabled) {
+            TrackResumePromptBus.show(
+                TrackResumePrompt(
+                    mediaId = newMediaId,
+                    songTitle = titleOf(mediaItem),
+                    positionMs = savedPositionMs,
+                )
+            )
             return
         }
         if (!player.isCurrentMediaItemSeekable) {

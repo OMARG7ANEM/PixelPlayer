@@ -154,6 +154,7 @@ import com.pixel.player.presentation.components.PlayerInternalNavigationBar
 import com.pixel.player.presentation.components.PlayerNavigationRail
 import com.pixel.player.presentation.components.SmartMixHost
 import com.pixel.player.presentation.components.UnifiedPlayerSheetV2
+import com.pixel.player.presentation.components.player.TrackResumePromptHost
 import com.pixel.player.presentation.components.calculatePlayerSheetCollapsedTargetY
 import com.pixel.player.presentation.components.focusReachableWhile
 import com.pixel.player.presentation.components.resolveNavBarOccupiedHeight
@@ -1650,6 +1651,7 @@ class MainActivity : ComponentActivity() {
             containerWidth = containerWidth,
             navController = navController
         )
+        TrackResumePromptHost(playerViewModel = playerViewModel)
     }
 
     override fun onStart() {

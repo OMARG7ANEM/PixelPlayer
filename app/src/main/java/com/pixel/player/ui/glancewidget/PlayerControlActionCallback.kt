@@ -8,6 +8,7 @@ import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.media3.common.util.UnstableApi
 import com.pixel.player.data.service.MusicService
+import com.pixel.player.data.service.PlayerWidgetUpdater
 import timber.log.Timber
 
 class PlayerControlActionCallback : ActionCallback {
@@ -65,6 +66,15 @@ class PlayerControlActionCallback : ActionCallback {
                 context.startService(serviceIntent)
             }
             Timber.tag(TAG).d("Service intent sent for action: $action")
+            if (
+                PlayerWidgetUpdater.isPlayerRunning &&
+                (action == PlayerActions.PLAY_PAUSE ||
+                    action == PlayerActions.SHUFFLE ||
+                    action == PlayerActions.REPEAT ||
+                    action == PlayerActions.FAVORITE)
+            ) {
+                PlayerInfoWidgets.applyOptimisticToggle(context, glanceId, action)
+            }
         } catch (e: Exception) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e.javaClass.name == "android.app.ForegroundServiceStartNotAllowedException"

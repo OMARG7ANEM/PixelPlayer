@@ -127,6 +127,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.ui.semantics.contentDescription
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.pixel.player.presentation.components.isOverflowing
@@ -308,6 +309,7 @@ fun FullPlayerContent(
     var showAudioOutputSheet by rememberSaveable { mutableStateOf(false) }
     var showAudioInfoSheet by rememberSaveable { mutableStateOf(false) }
     var showTimerSheet by rememberSaveable { mutableStateOf(false) }
+    var showStandbyVisualizer by rememberSaveable { mutableStateOf(false) }
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
@@ -952,6 +954,27 @@ fun FullPlayerContent(
                                     else -> 112.dp
                                 }
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { showStandbyVisualizer = true },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(actionSize)
+                                        .clip(CircleShape)
+                                        .background(playerOnAccentColor.copy(alpha = 0.7f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = stringResource(R.string.player_cd_open_visualizer_standby),
+                                        tint = playerAccentColor
+                                    )
+                                }
+                            }
                             val canBookmark = remember(song.id, song.contentUriString, song.path) {
                                 SongAction.BOOKMARK in song.actionsIn(context.dataDir)
                             }
@@ -1169,7 +1192,21 @@ fun FullPlayerContent(
     if (showAudioOutputSheet) {
         AudioOutputBottomSheet(
             sheetState = rememberModalSheetState(skipPartiallyExpanded = true),
-            onDismiss = { showAudioOutputSheet = false }
+            onDismiss = { showAudioOutputSheet = false },
+            isPlaying = isPlayingProvider(),
+        )
+    }
+
+    if (showStandbyVisualizer) {
+        StandbyVisualizerDialog(
+            song = song,
+            isPlayingProvider = isPlayingProvider,
+            currentPositionProvider = currentPositionProvider,
+            totalDuration = totalDuration,
+            onPlayPause = onPlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onDismiss = { showStandbyVisualizer = false },
         )
     }
 

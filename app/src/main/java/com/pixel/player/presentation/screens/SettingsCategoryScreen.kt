@@ -81,8 +81,10 @@ import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Speed
@@ -906,6 +908,78 @@ fun SettingsCategoryScreen(
                                     onCheckedChange = { settingsViewModel.setContinueWhereYouLeft(it) },
                                     leadingIcon = { Icon(painterResource(R.drawable.round_bookmark_24), null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_playback_continue_where_you_left", highlightKey)
+                                )
+                                AnimatedVisibility(
+                                    visible = uiState.continueWhereYouLeft,
+                                    enter = expandVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f)) + fadeIn(animationSpec = spring(stiffness = 400f)),
+                                    exit = shrinkVertically(animationSpec = spring(stiffness = 500f)) + fadeOut(animationSpec = spring(stiffness = 500f))
+                                ) {
+                                    SwitchSettingItem(
+                                        title = stringResource(R.string.setcat_continue_where_you_left_ask_title),
+                                        subtitle = stringResource(R.string.setcat_continue_where_you_left_ask_subtitle),
+                                        checked = uiState.continueWhereYouLeftAsk,
+                                        onCheckedChange = { settingsViewModel.setContinueWhereYouLeftAsk(it) },
+                                        leadingIcon = { Icon(Icons.Rounded.History, null, tint = MaterialTheme.colorScheme.secondary) }
+                                    )
+                                }
+                            }
+
+                            SettingsSubsection(title = stringResource(R.string.setcat_long_tracks_section)) {
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_keep_long_tracks_out_of_mixes_title),
+                                    subtitle = stringResource(R.string.setcat_keep_long_tracks_out_of_mixes_subtitle),
+                                    checked = uiState.keepLongTracksOutOfMixes,
+                                    onCheckedChange = { settingsViewModel.setKeepLongTracksOutOfMixes(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.rounded_queue_music_24), null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                AnimatedVisibility(
+                                    visible = uiState.keepLongTracksOutOfMixes,
+                                    enter = expandVertically(animationSpec = spring(dampingRatio = 0.8f, stiffness = 400f)) + fadeIn(animationSpec = spring(stiffness = 400f)),
+                                    exit = shrinkVertically(animationSpec = spring(stiffness = 500f)) + fadeOut(animationSpec = spring(stiffness = 500f))
+                                ) {
+                                    var thresholdDraft by remember(uiState.longTrackMixThresholdMinutes) {
+                                        mutableIntStateOf(uiState.longTrackMixThresholdMinutes)
+                                    }
+                                    SliderSettingsItem(
+                                        label = stringResource(R.string.setcat_long_track_threshold_label),
+                                        value = thresholdDraft.toFloat(),
+                                        valueRange = 15f..180f,
+                                        steps = 10,
+                                        onValueChange = {
+                                            thresholdDraft = ((it / 15f).roundToInt() * 15).coerceIn(15, 180)
+                                        },
+                                        onValueChangeFinished = {
+                                            settingsViewModel.setLongTrackMixThresholdMinutes(thresholdDraft)
+                                        },
+                                        valueText = stringResource(R.string.setcat_long_track_threshold_value, thresholdDraft)
+                                    )
+                                }
+                                val skipOptions = mapOf(
+                                    "10" to stringResource(R.string.setcat_skip_seconds_value, 10),
+                                    "15" to stringResource(R.string.setcat_skip_seconds_value, 15),
+                                    "30" to stringResource(R.string.setcat_skip_seconds_value, 30),
+                                    "45" to stringResource(R.string.setcat_skip_seconds_value, 45),
+                                    "60" to stringResource(R.string.setcat_skip_seconds_value, 60),
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_skip_back_distance_title),
+                                    description = stringResource(R.string.setcat_skip_back_distance_subtitle),
+                                    options = skipOptions,
+                                    selectedKey = uiState.skipBackSeconds.toString(),
+                                    onSelectionChanged = { key ->
+                                        key.toIntOrNull()?.let(settingsViewModel::setSkipBackSeconds)
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.Replay, null, tint = MaterialTheme.colorScheme.secondary) }
+                                )
+                                ThemeSelectorItem(
+                                    label = stringResource(R.string.setcat_skip_forward_distance_title),
+                                    description = stringResource(R.string.setcat_skip_forward_distance_subtitle),
+                                    options = skipOptions,
+                                    selectedKey = uiState.skipForwardSeconds.toString(),
+                                    onSelectionChanged = { key ->
+                                        key.toIntOrNull()?.let(settingsViewModel::setSkipForwardSeconds)
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.FastForward, null, tint = MaterialTheme.colorScheme.secondary) }
                                 )
                             }
 

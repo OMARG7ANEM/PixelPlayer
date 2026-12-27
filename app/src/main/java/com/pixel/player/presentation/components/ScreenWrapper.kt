@@ -64,8 +64,8 @@ import kotlin.math.roundToInt
 
 private const val NavigationBlurRadiusDp = 24f
 
-/** Settings-style lists stay readable on wide windows: centered, at most this wide. See [LocalScreenSideMargins]. */
-val SettingsContentMaxWidth: Dp = 840.dp
+/** Settings-style lists stay comfortable on wide tablets while using generous horizontal room. */
+val SettingsContentMaxWidth: Dp = 1040.dp
 
 /** The same for the library, Search and pages of songs, whose rows hold more side by side. */
 val SongListMaxWidth: Dp = 880.dp

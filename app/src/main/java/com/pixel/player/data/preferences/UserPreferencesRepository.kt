@@ -290,7 +290,13 @@ class UserPreferencesRepository(
         val SEARCH_CONTINUOUS_PLAYBACK = booleanPreferencesKey("search_continuous_playback")
         val RESUME_ON_HEADSET_RECONNECT = booleanPreferencesKey("resume_on_headset_reconnect")
         val CONTINUE_WHERE_YOU_LEFT = booleanPreferencesKey("continue_where_you_left")
+        val CONTINUE_WHERE_YOU_LEFT_ASK = booleanPreferencesKey("continue_where_you_left_ask")
         val TRACK_RESUME_POSITIONS = stringPreferencesKey("track_resume_positions_v1")
+        val APP_VOLUME = androidx.datastore.preferences.core.floatPreferencesKey("app_volume")
+        val KEEP_LONG_TRACKS_OUT_OF_MIXES = booleanPreferencesKey("keep_long_tracks_out_of_mixes")
+        val LONG_TRACK_MIX_THRESHOLD_MINUTES = intPreferencesKey("long_track_mix_threshold_minutes")
+        val SKIP_BACK_SECONDS = intPreferencesKey("skip_back_seconds")
+        val SKIP_FORWARD_SECONDS = intPreferencesKey("skip_forward_seconds")
         val BLUETOOTH_AUTOPLAY = booleanPreferencesKey("bluetooth_autoplay")
         val BLUETOOTH_AUTOPLAY_SOURCE = stringPreferencesKey("bluetooth_autoplay_source")
         val QS_TILE_PLAY_SOURCE = stringPreferencesKey("qs_tile_play_source")
@@ -1385,6 +1391,40 @@ class UserPreferencesRepository(
                 preferences[PreferencesKeys.CONTINUE_WHERE_YOU_LEFT] ?: true
             }.distinctUntilChanged()
 
+    /** When true, show "Pick up where you left off?" dialog before seeking to a saved position. */
+    val continueWhereYouLeftAskFlow: Flow<Boolean> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.CONTINUE_WHERE_YOU_LEFT_ASK] ?: true
+            }.distinctUntilChanged()
+
+    /** Independent in-app playback volume (0f..1f), separate from system media volume. */
+    val appVolumeFlow: Flow<Float> =
+            dataStore.data.map { preferences ->
+                (preferences[PreferencesKeys.APP_VOLUME] ?: 1f).coerceIn(0f, 1f)
+            }.distinctUntilChanged()
+
+    /** Skip very long tracks (audiobooks/podcasts/recitations) when building Daily/Your mixes. */
+    val keepLongTracksOutOfMixesFlow: Flow<Boolean> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.KEEP_LONG_TRACKS_OUT_OF_MIXES] ?: true
+            }.distinctUntilChanged()
+
+    /** Duration threshold in minutes above which a track is treated as a long track for mixes. */
+    val longTrackMixThresholdMinutesFlow: Flow<Int> =
+            dataStore.data.map { preferences ->
+                (preferences[PreferencesKeys.LONG_TRACK_MIX_THRESHOLD_MINUTES] ?: 90).coerceIn(15, 180)
+            }.distinctUntilChanged()
+
+    val skipBackSecondsFlow: Flow<Int> =
+            dataStore.data.map { preferences ->
+                (preferences[PreferencesKeys.SKIP_BACK_SECONDS] ?: 15).coerceIn(5, 60)
+            }.distinctUntilChanged()
+
+    val skipForwardSecondsFlow: Flow<Int> =
+            dataStore.data.map { preferences ->
+                (preferences[PreferencesKeys.SKIP_FORWARD_SECONDS] ?: 30).coerceIn(5, 60)
+            }.distinctUntilChanged()
+
     /** Saved position per media id for [continueWhereYouLeftFlow]. */
     val trackResumePositionsFlow: Flow<Map<String, Long>> =
             dataStore.data
@@ -2121,6 +2161,42 @@ class UserPreferencesRepository(
     suspend fun setContinueWhereYouLeft(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.CONTINUE_WHERE_YOU_LEFT] = enabled
+        }
+    }
+
+    suspend fun setContinueWhereYouLeftAsk(ask: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.CONTINUE_WHERE_YOU_LEFT_ASK] = ask
+        }
+    }
+
+    suspend fun setAppVolume(volume: Float) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.APP_VOLUME] = volume.coerceIn(0f, 1f)
+        }
+    }
+
+    suspend fun setKeepLongTracksOutOfMixes(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.KEEP_LONG_TRACKS_OUT_OF_MIXES] = enabled
+        }
+    }
+
+    suspend fun setLongTrackMixThresholdMinutes(minutes: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LONG_TRACK_MIX_THRESHOLD_MINUTES] = minutes.coerceIn(15, 180)
+        }
+    }
+
+    suspend fun setSkipBackSeconds(seconds: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SKIP_BACK_SECONDS] = seconds.coerceIn(5, 60)
+        }
+    }
+
+    suspend fun setSkipForwardSeconds(seconds: Int) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.SKIP_FORWARD_SECONDS] = seconds.coerceIn(5, 60)
         }
     }
 
