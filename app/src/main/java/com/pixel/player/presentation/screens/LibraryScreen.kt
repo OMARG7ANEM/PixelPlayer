@@ -332,8 +332,6 @@ private val folderSongSortOptions: ImmutableList<SortOption> = SortOption.FOLDER
 private val LibraryTitleAutoSize =
     TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 40.sp, stepSize = 1.sp)
 
-private val LibraryTabScrollEasing = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)
-
 private data class LibraryScreenPlayerProjection(
     val currentFolder: MusicFolder? = null,
     val folderSourceRootPath: String = "",
@@ -909,18 +907,13 @@ fun LibraryScreen(
 
     val dm = LocalPixelPlayerDarkTheme.current
     val animationSpeed = LocalAnimationSpeed.current
+    // A tab tap jumps straight to its page: animating through the pages in between composes
+    // every one of them (full lists/grids with artwork), which saturates the main thread and
+    // makes the next tab tap wait a second or two before it registers. Swiping still slides.
     val scrollToLibraryPage: (Int) -> Unit = { targetPage ->
         tabScrollJob?.cancel()
-        val distance = abs(targetPage - pagerState.currentPage)
-        val durationMs = animationSpeed.scaledDuration(if (distance <= 1) 185 else 220)
         tabScrollJob = scope.launch {
-            pagerState.animateScrollToPage(
-                page = targetPage,
-                animationSpec = tween(
-                    durationMillis = durationMs,
-                    easing = LibraryTabScrollEasing
-                )
-            )
+            pagerState.scrollToPage(targetPage)
         }
     }
 
@@ -1641,13 +1634,14 @@ fun LibraryScreen(
                             // Stage offscreen tab warming across idle frames so opening the Library
                             // panel composes only the active tab on Frame 1 (zero first-open hitch),
                             // while neighboring tabs warm silently right after for instant swipes.
+                            // Warm only the immediate neighbours: warming two pages each way
+                            // composes up to five tab pages after every switch, and that burst
+                            // is what delays the next tab tap.
                             var warmedBeyondPages by rememberSaveable { mutableIntStateOf(0) }
                             LaunchedEffect(Unit) {
-                                if (warmedBeyondPages < 2) {
+                                if (warmedBeyondPages < 1) {
                                     repeat(2) { withFrameNanos { } }
                                     warmedBeyondPages = 1
-                                    repeat(3) { withFrameNanos { } }
-                                    warmedBeyondPages = 2
                                 }
                             }
                             HorizontalPager(
@@ -1656,7 +1650,7 @@ fun LibraryScreen(
                                     .fillMaxSize()
                                     .padding(top = 8.dp),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = warmedBeyondPages,
+                                beyondViewportPageCount = warmedBeyondPages.coerceAtMost(1),
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
