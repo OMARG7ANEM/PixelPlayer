@@ -988,6 +988,18 @@ object SettingsRegistry {
                 keywordsStatic = listOf("haptics", "vibration", "vibrate", "rhythm", "beat")
             ),
             SettingSpec(
+                id = "playback_continue_where_you_left",
+                itemKey = "item_playback_continue_where_you_left",
+                titleRes = R.string.setcat_continue_where_you_left_title,
+                subtitleRes = R.string.setcat_continue_where_you_left_subtitle,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.SWITCH,
+                keywordsStatic = listOf("continue", "resume", "where you left", "position", "remember", "bookmark"),
+                getValue = { it.continueWhereYouLeft },
+                onToggle = { viewModel, checked -> viewModel.setContinueWhereYouLeft(checked) }
+            ),
+            SettingSpec(
                 id = "playback_headset_resume",
                 itemKey = "item_playback_headset_resume",
                 titleRes = R.string.setcat_headphones_resume_title,

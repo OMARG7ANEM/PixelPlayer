@@ -103,6 +103,7 @@ data class SettingsUiState(
     val keepPlayingInBackground: Boolean = true,
     val keepScreenAwakeWhilePlaying: Boolean = false,
     val resumeOnHeadsetReconnect: Boolean = false,
+    val continueWhereYouLeft: Boolean = true,
     val bluetoothAutoPlay: Boolean = false,
     val bluetoothAutoPlaySource: AutoPlaySource = AutoPlaySource.DEFAULT,
     val qsTilePlaySource: AutoPlaySource = AutoPlaySource.DEFAULT,
@@ -495,6 +496,12 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.searchContinuousPlaybackFlow.collect { enabled ->
                 _uiState.update { it.copy(searchContinuousPlayback = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.continueWhereYouLeftFlow.collect { enabled ->
+                _uiState.update { it.copy(continueWhereYouLeft = enabled) }
             }
         }
 
@@ -893,6 +900,12 @@ class SettingsViewModel @Inject constructor(
     fun setResumeOnHeadsetReconnect(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setResumeOnHeadsetReconnect(enabled)
+        }
+    }
+
+    fun setContinueWhereYouLeft(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setContinueWhereYouLeft(enabled)
         }
     }
 

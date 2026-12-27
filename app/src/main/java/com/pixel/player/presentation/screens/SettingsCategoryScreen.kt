@@ -898,6 +898,17 @@ fun SettingsCategoryScreen(
                                 )
                             }
 
+                            SettingsSubsection(title = stringResource(R.string.setcat_continue_where_you_left_section)) {
+                                SwitchSettingItem(
+                                    title = stringResource(R.string.setcat_continue_where_you_left_title),
+                                    subtitle = stringResource(R.string.setcat_continue_where_you_left_subtitle),
+                                    checked = uiState.continueWhereYouLeft,
+                                    onCheckedChange = { settingsViewModel.setContinueWhereYouLeft(it) },
+                                    leadingIcon = { Icon(painterResource(R.drawable.round_bookmark_24), null, tint = MaterialTheme.colorScheme.secondary) },
+                                    modifier = Modifier.settingHighlight("item_playback_continue_where_you_left", highlightKey)
+                                )
+                            }
+
                             SettingsSubsection(title = stringResource(R.string.setcat_replaygain_section)) {
                                 SwitchSettingItem(
                                     title = stringResource(R.string.setcat_replaygain_enable_title),

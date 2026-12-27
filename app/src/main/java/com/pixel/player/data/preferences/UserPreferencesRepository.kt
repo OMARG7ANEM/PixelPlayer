@@ -109,6 +109,9 @@ data class AdvancedPerformanceDiagnosticsSettings(
 
 const val SETTINGS_SEARCH_HISTORY_LIMIT = 6
 
+/** How many audios keep a continue-where-you-left position. */
+private const val TRACK_RESUME_POSITIONS_LIMIT = 500
+
 /** The search field is single-line, so a line break can never occur inside an entry. */
 private const val SEARCH_HISTORY_SEPARATOR = '\n'
 
@@ -193,6 +196,8 @@ class UserPreferencesRepository(
         PreferencesKeys.COLLAGE_LAST_ROTATION_PATTERN.name,
         // The play queue of versions that kept it here, with addresses of that device's songs.
         "playback_queue_snapshot_v1",
+        // Per-track resume positions name this device's songs by id.
+        PreferencesKeys.TRACK_RESUME_POSITIONS.name,
         // Folder, playlist links and last synced state on this device. After playlists were
         // restored, only the device's own state shows that their files are the outdated side.
         "m3u_sync_config_v1",
@@ -284,6 +289,8 @@ class UserPreferencesRepository(
         val ALLOW_AUTOMATION_APPS = booleanPreferencesKey("allow_automation_apps")
         val SEARCH_CONTINUOUS_PLAYBACK = booleanPreferencesKey("search_continuous_playback")
         val RESUME_ON_HEADSET_RECONNECT = booleanPreferencesKey("resume_on_headset_reconnect")
+        val CONTINUE_WHERE_YOU_LEFT = booleanPreferencesKey("continue_where_you_left")
+        val TRACK_RESUME_POSITIONS = stringPreferencesKey("track_resume_positions_v1")
         val BLUETOOTH_AUTOPLAY = booleanPreferencesKey("bluetooth_autoplay")
         val BLUETOOTH_AUTOPLAY_SOURCE = stringPreferencesKey("bluetooth_autoplay_source")
         val QS_TILE_PLAY_SOURCE = stringPreferencesKey("qs_tile_play_source")
@@ -1372,6 +1379,22 @@ class UserPreferencesRepository(
                 preferences[PreferencesKeys.RESUME_ON_HEADSET_RECONNECT] ?: false
             }.distinctUntilChanged()
 
+    /** Each audio remembers where it was left; returning to it continues from there. */
+    val continueWhereYouLeftFlow: Flow<Boolean> =
+            dataStore.data.map { preferences ->
+                preferences[PreferencesKeys.CONTINUE_WHERE_YOU_LEFT] ?: true
+            }.distinctUntilChanged()
+
+    /** Saved position per media id for [continueWhereYouLeftFlow]. */
+    val trackResumePositionsFlow: Flow<Map<String, Long>> =
+            dataStore.data.map { preferences ->
+                decodeTrackResumePositions(preferences[PreferencesKeys.TRACK_RESUME_POSITIONS])
+            }.distinctUntilChanged()
+
+    private fun decodeTrackResumePositions(raw: String?): Map<String, Long> =
+            raw?.let { runCatching { json.decodeFromString<Map<String, Long>>(it) }.getOrNull() }
+                ?: emptyMap()
+
     val bluetoothAutoPlayFlow: Flow<Boolean> =
             dataStore.data.map { preferences ->
                 preferences[PreferencesKeys.BLUETOOTH_AUTOPLAY] ?: false
@@ -2086,6 +2109,32 @@ class UserPreferencesRepository(
     suspend fun setResumeOnHeadsetReconnect(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.RESUME_ON_HEADSET_RECONNECT] = enabled
+        }
+    }
+
+    suspend fun setContinueWhereYouLeft(enabled: Boolean) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.CONTINUE_WHERE_YOU_LEFT] = enabled
+        }
+    }
+
+    /** Saves [positionMs] for [mediaId], or clears it when null. Keeps the newest entries. */
+    suspend fun updateTrackResumePosition(mediaId: String, positionMs: Long?) {
+        dataStore.edit { preferences ->
+            val positions = LinkedHashMap(
+                decodeTrackResumePositions(preferences[PreferencesKeys.TRACK_RESUME_POSITIONS])
+            )
+            positions.remove(mediaId)
+            if (positionMs != null) positions[mediaId] = positionMs
+            while (positions.size > TRACK_RESUME_POSITIONS_LIMIT) {
+                positions.remove(positions.keys.first())
+            }
+            if (positions.isEmpty()) {
+                preferences.remove(PreferencesKeys.TRACK_RESUME_POSITIONS)
+            } else {
+                preferences[PreferencesKeys.TRACK_RESUME_POSITIONS] =
+                    json.encodeToString<Map<String, Long>>(positions)
+            }
         }
     }
 

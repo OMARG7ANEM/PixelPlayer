@@ -198,6 +198,9 @@
     <string name="setcat_gain_mode_desc">Track: normalize each song. Album: normalize per album.</string>
     <string name="setcat_gain_mode_track">Track</string>
     <string name="setcat_gain_mode_album">Album</string>
+    <string name="setcat_continue_where_you_left_section">Continue Where You Left</string>
+    <string name="setcat_continue_where_you_left_title">Continue where you left</string>
+    <string name="setcat_continue_where_you_left_subtitle">Each audio remembers where you stopped it. When you come back to it, it continues from there instead of starting over.</string>
     <string name="setcat_headphones">Headphones</string>
     <string name="setcat_headphones_resume_title">Resume when headphones reconnect</string>
     <string name="setcat_headphones_resume_subtitle">If playback paused because headphones were removed, resume automatically when they connect again.</string>

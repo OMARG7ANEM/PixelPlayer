@@ -423,6 +423,14 @@ class MusicService : MediaLibraryService() {
     private var shouldResumeAfterHeadsetReconnect = false
     private var lastNoisyPauseRealtimeMs = 0L
     private var resumeOnHeadsetReconnectEnabled = false
+    /** Continue where you left: each audio resumes from its own saved position. */
+    private var continueWhereYouLeftEnabled = true
+    private var trackResumePositions: Map<String, Long> = emptyMap()
+    /** Last seen place in the current audio, so switching away can save it exactly. */
+    private var resumeTrackedMediaId: String? = null
+    private var resumeTrackedPositionMs = 0L
+    private var resumeTrackedDurationMs = 0L
+    private var resumePositionTickerJob: Job? = null
     private var temporaryForegroundStartedInOnCreate = false
     private var temporaryForegroundNotificationVisible = false
 
@@ -456,6 +464,10 @@ class MusicService : MediaLibraryService() {
         private const val PLAYBACK_SNAPSHOT_DEBOUNCE_MS = 1500L
         /** How much of a long track is lost at most when the process is killed while it plays. */
         private const val POSITION_SAVE_INTERVAL_MS = 30_000L
+        /** Continue where you left: positions nearer the start than this are not worth resuming. */
+        private const val RESUME_MIN_POSITION_MS = 5_000L
+        /** Continue where you left: this close to the end counts as finished. */
+        private const val RESUME_END_MARGIN_MS = 10_000L
         private const val MAIN_THREAD_IDLE_TIMEOUT_MS = 1_000L
         private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 40L
         private const val DEFERRED_SERVICE_STARTUP_WORK_DELAY_MS = 1_000L
@@ -766,6 +778,18 @@ class MusicService : MediaLibraryService() {
                 if (!enabled) {
                     clearHeadsetReconnectResume()
                 }
+            }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.continueWhereYouLeftFlow.collect { enabled ->
+                continueWhereYouLeftEnabled = enabled
+            }
+        }
+
+        serviceScope.launch {
+            userPreferencesRepository.trackResumePositionsFlow.collect { positions ->
+                trackResumePositions = positions
             }
         }
 
@@ -1825,6 +1849,7 @@ class MusicService : MediaLibraryService() {
             if (!abLoopController.isRestarting) {
                 schedulePlaybackSnapshotPersist()
                 updatePeriodicPositionSaves(isPlaying)
+                if (!isPlaying) saveCurrentTrackResumePosition(player)
             }
         }
 
@@ -1858,6 +1883,9 @@ class MusicService : MediaLibraryService() {
                 hasToldAboutServer = false
             }
             if (playbackState == Player.STATE_ENDED) {
+                clearTrackResumePosition(
+                    (mediaSession?.player ?: engine.masterPlayer).currentMediaItem?.mediaId
+                )
                 listeningStatsTracker.finalizeCurrentSession()
                 val endedPlayer = mediaSession?.player ?: engine.masterPlayer
                 navidromePlaybackReporter.onPlaybackStopped(
@@ -1903,6 +1931,17 @@ class MusicService : MediaLibraryService() {
                 !abLoopController.isLoopSeek(oldPosition, newPosition)
             if (isUserSeek) navidromePlayQueueSync.onQueueChanged()
             if (isUserSeek && oldPosition.mediaItemIndex == newPosition.mediaItemIndex) {
+                val seekPlayer = engine.presentedPlayer
+                trackResumePositionOf(
+                    seekPlayer.currentMediaItem?.mediaId,
+                    newPosition.positionMs,
+                    seekPlayer.duration
+                )
+                saveTrackResumePosition(
+                    seekPlayer.currentMediaItem?.mediaId,
+                    newPosition.positionMs,
+                    seekPlayer.duration
+                )
                 val player = engine.presentedPlayer
                 navidromePlaybackReporter.onSeek(newPosition.positionMs, player.isPlaying, player.playbackParameters.speed)
             }
@@ -2054,6 +2093,7 @@ class MusicService : MediaLibraryService() {
      * player had started the song before [playerListener] was attached to it.
      */
     private fun onSongStarted(player: Player, mediaItem: MediaItem?, reason: Int) {
+        onTrackChangedForResume(player, mediaItem, reason)
         unsupportedFormatWarnedMediaId = null
         AdvancedPerformanceDiagnostics.recordEventIfEnabled(
             type = AdvancedPerformanceDiagnostics.EventTypes.PLAYBACK,
@@ -2718,13 +2758,119 @@ class MusicService : MediaLibraryService() {
      */
     private fun updatePeriodicPositionSaves(isPlaying: Boolean) {
         positionSaveJob?.cancel()
+        resumePositionTickerJob?.cancel()
         if (!isPlaying) return
         positionSaveJob = serviceScope.launch {
             while (true) {
                 delay(POSITION_SAVE_INTERVAL_MS)
                 persistPlaybackSnapshot()
+                saveCurrentTrackResumePosition(engine.presentedPlayer)
             }
         }
+        // Keeps the exact place in the current audio, so switching away saves where it was
+        // left rather than where the last periodic save saw it.
+        resumePositionTickerJob = serviceScope.launch {
+            while (true) {
+                val player = engine.presentedPlayer
+                trackResumePositionOf(
+                    player.currentMediaItem?.mediaId,
+                    player.currentPosition,
+                    player.duration
+                )
+                delay(1_000L)
+            }
+        }
+    }
+
+    private fun trackResumePositionOf(mediaId: String?, positionMs: Long, durationMs: Long) {
+        if (mediaId == null) return
+        resumeTrackedMediaId = mediaId
+        resumeTrackedPositionMs = positionMs
+        resumeTrackedDurationMs = durationMs
+    }
+
+    private fun saveCurrentTrackResumePosition(player: Player) {
+        val mediaId = player.currentMediaItem?.mediaId ?: return
+        trackResumePositionOf(mediaId, player.currentPosition, player.duration)
+        saveTrackResumePosition(mediaId, player.currentPosition, player.duration)
+    }
+
+    /**
+     * Continue where you left: remembers [positionMs] for [mediaId], unless it is too near
+     * the start to matter or so near the end that the audio counts as finished.
+     */
+    private fun saveTrackResumePosition(mediaId: String?, positionMs: Long, durationMs: Long) {
+        if (!continueWhereYouLeftEnabled || mediaId == null) return
+        if (RadioStationMedia.isStation(mediaId)) return
+        val finished = durationMs > 0 && positionMs >= durationMs - RESUME_END_MARGIN_MS
+        if (positionMs < RESUME_MIN_POSITION_MS || finished) {
+            clearTrackResumePosition(mediaId)
+            return
+        }
+        if (trackResumePositions[mediaId] == positionMs) return
+        trackResumePositions = trackResumePositions + (mediaId to positionMs)
+        serviceScope.launch {
+            runCatching { userPreferencesRepository.updateTrackResumePosition(mediaId, positionMs) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed to save track resume position") }
+        }
+    }
+
+    private fun clearTrackResumePosition(mediaId: String?) {
+        if (mediaId == null || mediaId !in trackResumePositions) return
+        trackResumePositions = trackResumePositions - mediaId
+        serviceScope.launch {
+            runCatching { userPreferencesRepository.updateTrackResumePosition(mediaId, null) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed to clear track resume position") }
+        }
+    }
+
+    /**
+     * Continue where you left, on every song start: the audio left behind keeps its place,
+     * and the incoming one continues from its own saved place. A repeat, or an audio that
+     * played to its end, starts again from the beginning instead.
+     */
+    private fun onTrackChangedForResume(player: Player, mediaItem: MediaItem?, reason: Int) {
+        val newMediaId = mediaItem?.mediaId
+        val previousMediaId = resumeTrackedMediaId
+        val sameAudio = newMediaId != null && newMediaId == previousMediaId
+        if (previousMediaId != null && !sameAudio) {
+            val previousFinished = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO &&
+                resumeTrackedDurationMs > 0 &&
+                resumeTrackedPositionMs >= resumeTrackedDurationMs - 15_000L
+            if (previousFinished) {
+                clearTrackResumePosition(previousMediaId)
+            } else {
+                saveTrackResumePosition(
+                    previousMediaId,
+                    resumeTrackedPositionMs,
+                    resumeTrackedDurationMs
+                )
+            }
+        }
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT || sameAudio) {
+            // Repeating, or picking the same audio again, is a fresh start.
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
+                clearTrackResumePosition(newMediaId)
+            }
+            trackResumePositionOf(newMediaId, player.currentPosition, player.duration)
+            return
+        }
+        trackResumePositionOf(newMediaId, player.currentPosition, player.duration)
+        if (!continueWhereYouLeftEnabled || newMediaId == null) return
+        if (RadioStationMedia.isStation(newMediaId)) return
+        // A start position already set (queue restore, a bookmark) wins over the saved one.
+        if (player.currentPosition > 1_000L) return
+        if (!player.isCurrentMediaItemSeekable) return
+        val savedPositionMs = trackResumePositions[newMediaId] ?: return
+        val durationMs = player.duration
+        if (savedPositionMs < RESUME_MIN_POSITION_MS) return
+        if (durationMs > 0 && savedPositionMs >= durationMs - RESUME_END_MARGIN_MS) {
+            clearTrackResumePosition(newMediaId)
+            return
+        }
+        Timber.tag(TAG).d("Continuing %s where it was left: %dms", newMediaId, savedPositionMs)
+        player.seekTo(savedPositionMs)
+        trackResumePositionOf(newMediaId, savedPositionMs, durationMs)
     }
 
     private suspend fun persistPlaybackSnapshot() {
@@ -3342,8 +3488,27 @@ class MusicService : MediaLibraryService() {
      */
     private fun flushPlaybackSnapshotOnDestroy() {
         playbackSnapshotPersistJob?.cancel()
-        val snapshot = capturePausedPlaybackSnapshot() ?: return
-        writeQueueOnUnload { setPlaybackQueueSnapshot(snapshot) }
+        resumePositionTickerJob?.cancel()
+        val resumeMediaId: String?
+        val resumePositionMs: Long?
+        if (continueWhereYouLeftEnabled) {
+            val player = engine.presentedPlayer
+            resumeMediaId = player.currentMediaItem?.mediaId
+                ?.takeUnless { RadioStationMedia.isStation(it) }
+            val positionMs = player.currentPosition
+            val durationMs = player.duration
+            val finished = durationMs > 0 && positionMs >= durationMs - RESUME_END_MARGIN_MS
+            resumePositionMs = positionMs.takeIf { it >= RESUME_MIN_POSITION_MS && !finished }
+        } else {
+            resumeMediaId = null
+            resumePositionMs = null
+        }
+        val snapshot = capturePausedPlaybackSnapshot()
+        if (snapshot == null && resumeMediaId == null) return
+        writeQueueOnUnload {
+            if (resumeMediaId != null) updateTrackResumePosition(resumeMediaId, resumePositionMs)
+            if (snapshot != null) setPlaybackQueueSnapshot(snapshot)
+        }
     }
 
     /**
