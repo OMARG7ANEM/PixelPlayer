@@ -222,25 +222,18 @@ private fun GenreCard(
     val onBackgroundColor = themeColor.onContainer
 
     val shape = GenreCardShape
-    val selectionScaleState = animateFloatAsState(
-        targetValue = if (isSelected) 0.98f else 1f,
-        animationSpec = tween(durationMillis = 200),
-        label = "genreCardSelectionScale"
-    )
-    val selectionBorderWidth by animateDpAsState(
-        targetValue = if (isSelected) 2.5.dp else 0.dp,
-        animationSpec = tween(durationMillis = 200),
-        label = "genreCardSelectionBorder"
-    )
-
-    val cardModifier = if (isGridView) {
-        Modifier.aspectRatio(1.2f)
-    } else {
-        Modifier.fillMaxWidth().height(100.dp)
-    }
-
-    Card(
-        modifier = cardModifier
+    val selectionModifier = if (isSelectionMode || isSelected) {
+        val selectionScaleState = animateFloatAsState(
+            targetValue = if (isSelected) 0.98f else 1f,
+            animationSpec = tween(durationMillis = 180),
+            label = "genreCardSelectionScale"
+        )
+        val selectionBorderWidth by animateDpAsState(
+            targetValue = if (isSelected) 2.5.dp else 0.dp,
+            animationSpec = tween(durationMillis = 180),
+            label = "genreCardSelectionBorder"
+        )
+        Modifier
             .graphicsLayer {
                 val s = selectionScaleState.value
                 scaleX = s
@@ -257,7 +250,19 @@ private fun GenreCard(
                     Modifier
                 }
             )
-            .clip(shape)
+    } else {
+        Modifier
+    }
+
+    val cardModifier = if (isGridView) {
+        Modifier.aspectRatio(1.2f)
+    } else {
+        Modifier.fillMaxWidth().height(100.dp)
+    }
+
+    Card(
+        modifier = cardModifier
+            .then(selectionModifier)
             .combinedClickable(
                 onClick = if (isSelectionMode) onSelectionToggle else onClick,
                 onLongClick = onLongPress

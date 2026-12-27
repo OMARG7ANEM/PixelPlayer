@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -28,6 +31,8 @@ import com.pixel.player.R
 import com.pixel.player.data.model.Song
 import com.pixel.player.data.preferences.SwipeToQueueAction
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private val SwipeToQueueThreshold = 72.dp
@@ -46,8 +51,8 @@ fun rememberSwipeToQueue(playerViewModel: PlayerViewModel): ((Song) -> Unit)? {
  * Lets a song row slide towards the end edge; letting go past the threshold calls [onSwipe].
  * With a null [onSwipe], which turns the swipe off, [content] gets [modifier] as is.
  *
- * Use [enabled] to rest the gesture for a while, as during a selection. The row stays the same
- * composition then, where a null [onSwipe] would build every visible row again.
+ * Keeps idle song rows free of extra RenderNodes and background Icons until a swipe actually
+ * begins, so fast 144 Hz scrolling stays lightweight.
  */
 @Composable
 fun SwipeToQueueBox(
@@ -65,12 +70,14 @@ fun SwipeToQueueBox(
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
+    val isDisplaced by remember(offset) { derivedStateOf { offset.value > 0.5f } }
+    var activeJob by remember { mutableStateOf<Job?>(null) }
     val thresholdPx = with(LocalDensity.current) { SwipeToQueueThreshold.toPx() }
     // Offsets are kept towards the end edge, which is left in right-to-left layouts.
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
 
     Box(modifier) {
-        if (enabled) {
+        if (enabled && isDisplaced) {
             Icon(
                 painter = painterResource(R.drawable.rounded_queue_music_24),
                 contentDescription = null,
@@ -88,20 +95,30 @@ fun SwipeToQueueBox(
         }
         content(
             Modifier
-                .graphicsLayer { translationX = offset.value * direction }
+                .then(
+                    if (isDisplaced) {
+                        Modifier.graphicsLayer { translationX = offset.value * direction }
+                    } else {
+                        Modifier
+                    }
+                )
                 .pointerInput(enabled, direction, thresholdPx) {
                     if (!enabled) {
-                        // A swipe that was still going when the gesture was turned off ends here.
+                        activeJob?.cancel()
                         offset.snapTo(0f)
                         return@pointerInput
                     }
                     var dragged = 0f
                     fun settle() {
                         dragged = 0f
-                        scope.launch { offset.animateTo(0f) }
+                        activeJob?.cancel()
+                        activeJob = scope.launch { offset.animateTo(0f) }
                     }
                     detectHorizontalDragGestures(
-                        onDragStart = { dragged = 0f },
+                        onDragStart = {
+                            activeJob?.cancel()
+                            dragged = offset.value
+                        },
                         onDragEnd = {
                             if (dragged >= thresholdPx) currentOnSwipe()
                             settle()
@@ -115,7 +132,10 @@ fun SwipeToQueueBox(
                             haptics.performHapticFeedback(HapticFeedbackType.GestureThresholdActivate)
                         }
                         val target = dragged
-                        scope.launch { offset.snapTo(target) }
+                        activeJob?.cancel()
+                        activeJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            offset.snapTo(target)
+                        }
                     }
                 }
         )

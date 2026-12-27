@@ -53,6 +53,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             )
         )
         super.onCreate(savedInstanceState)
+        com.pixel.player.utils.HighRefreshRateHelper.apply(this)
 
         setContent {
             SavedPixelPlayerTheme(themePreferencesRepository, userPreferencesRepository) {
@@ -88,6 +89,16 @@ class ExternalPlayerActivity : ComponentActivity() {
     override fun finish() {
         playerViewModel.cancelOpeningExternalFile()
         super.finish()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.pixel.player.utils.HighRefreshRateHelper.apply(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        com.pixel.player.utils.HighRefreshRateHelper.apply(this)
     }
 
     override fun onNewIntent(intent: Intent) {

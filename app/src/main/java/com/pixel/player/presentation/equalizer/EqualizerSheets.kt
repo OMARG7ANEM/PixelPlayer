@@ -348,13 +348,18 @@ private fun BandRow(
                 .widthIn(min = 56.dp)
                 .clearAndSetSemantics {},
         )
-        Slider(
-            state = rememberSyncedSliderState(
-                value = level.toFloat(),
-                valueRange = -EqualizerDsp.MAX_BAND_DB.toFloat()..EqualizerDsp.MAX_BAND_DB.toFloat(),
-            ),
+        val bandSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+            value = level.toFloat(),
+            valueRange = -EqualizerDsp.MAX_BAND_DB.toFloat()..EqualizerDsp.MAX_BAND_DB.toFloat(),
+            snapValue = { it.roundToInt().toFloat() },
             onValueChange = { onBandChange(band, it.roundToInt()) },
             onValueChangeFinished = onBandChangeFinished,
+        )
+        Slider(
+            state = bandSlider.state,
+            onValueChange = bandSlider.onValueChange,
+            onValueChangeFinished = bandSlider.onValueChangeFinished,
+            interactionSource = bandSlider.interactionSource,
             track = { SliderDefaults.CenteredTrack(it) },
             modifier = Modifier
                 .weight(1f)

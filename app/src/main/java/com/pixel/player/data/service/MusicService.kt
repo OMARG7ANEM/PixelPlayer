@@ -177,6 +177,20 @@ internal fun shouldContinuePlaybackAfterTaskRemoved(
 }
 
 /**
+ * When background playback is enabled, removing the UI task from Recents must keep the
+ * service and media controls alive both during active playback and while paused with a loaded
+ * queue, so the user can resume from notifications, widgets, or headset buttons without the
+ * service shutting down behind their back. Explicit notification close still unloads cleanly.
+ */
+internal fun shouldKeepServiceAliveAfterTaskRemoved(
+    hasForegroundPlaybackIntent: Boolean,
+    hasLoadedQueue: Boolean,
+    keepPlayingInBackground: Boolean
+): Boolean {
+    return keepPlayingInBackground && (hasForegroundPlaybackIntent || hasLoadedQueue)
+}
+
+/**
  * A start only needs the temporary foreground placeholder when Android demands one:
  * an explicit startForegroundService() fallback (forced extra or a marked pending
  * start), or a media-button start that onCreate has not already promoted while
@@ -443,7 +457,7 @@ class MusicService : MediaLibraryService() {
         /** How much of a long track is lost at most when the process is killed while it plays. */
         private const val POSITION_SAVE_INTERVAL_MS = 30_000L
         private const val MAIN_THREAD_IDLE_TIMEOUT_MS = 1_000L
-        private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 250L
+        private const val MEDIA_SESSION_BUTTON_DEBOUNCE_MS = 40L
         private const val DEFERRED_SERVICE_STARTUP_WORK_DELAY_MS = 1_000L
         private const val PAUSED_RESTORE_PREPARE_QUEUE_LIMIT = 50
         private val pendingTemporaryForegroundStarts = AtomicInteger(0)
@@ -1552,14 +1566,18 @@ class MusicService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val session = mediaSession
+        val hasForegroundIntent = session?.player?.hasForegroundPlaybackIntent() == true
+        val hasLoadedQueue = (session?.player?.mediaItemCount ?: 0) > 0
         val continuePlayback = shouldContinuePlaybackAfterTaskRemoved(
-            hasForegroundPlaybackIntent = session?.player?.hasForegroundPlaybackIntent() == true,
+            hasForegroundPlaybackIntent = hasForegroundIntent,
             keepPlayingInBackground = keepPlayingInBackground
         )
         if (continuePlayback && session != null) {
             // Media3's default onTaskRemoved pauses all players and stops the service
             // whenever it is not in foreground state, and OEMs freeze cached processes
             // that have no foreground service — either way playback dies with the task.
+            ensureSessionAdded()
+            schedulePlaybackSnapshotPersist(immediate = true)
             if (!isInForeground()) {
                 Timber.tag(TAG).w(
                     "Task removed while playing without foreground state; re-promoting."
@@ -1568,7 +1586,42 @@ class MusicService : MediaLibraryService() {
             }
             return
         }
+        if (
+            session != null &&
+            shouldKeepServiceAliveAfterTaskRemoved(
+                hasForegroundPlaybackIntent = hasForegroundIntent,
+                hasLoadedQueue = hasLoadedQueue,
+                keepPlayingInBackground = keepPlayingInBackground
+            )
+        ) {
+            ensureSessionAdded()
+            schedulePlaybackSnapshotPersist(immediate = true)
+            onUpdateNotification(session, startInForegroundRequired = false)
+            return
+        }
         stopPlaybackAndUnload(reason = "task_removed")
+    }
+
+    private var sessionBitmapLoader: CoilBitmapLoader? = null
+
+    private fun prefetchNeighborNotificationArtwork(player: Player) {
+        val loader = sessionBitmapLoader ?: return
+        val count = player.mediaItemCount
+        if (count <= 0) return
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty) return
+        val currentIndex = player.currentMediaItemIndex
+        if (currentIndex !in 0 until count) return
+        val indices = listOf(
+            currentIndex,
+            timeline.getNextWindowIndex(currentIndex, player.repeatMode, player.shuffleModeEnabled),
+            timeline.getPreviousWindowIndex(currentIndex, player.repeatMode, player.shuffleModeEnabled)
+        )
+        for (idx in indices) {
+            if (idx in 0 until count) {
+                loader.prefetch(player.getMediaItemAt(idx).mediaMetadata.artworkUri)
+            }
+        }
     }
 
     /**
@@ -1581,7 +1634,7 @@ class MusicService : MediaLibraryService() {
     ): MediaLibrarySession {
         releaseLingeringMediaSession()
         val sessionActivity = getOpenAppPendingIntent()
-        val bitmapLoader = CoilBitmapLoader(this, serviceScope)
+        val bitmapLoader = CoilBitmapLoader(this, serviceScope).also { sessionBitmapLoader = it }
 
         fun createSession(sessionId: String? = null): MediaLibrarySession {
             val builder = MediaLibrarySession.Builder(this, player, callback)
@@ -1755,6 +1808,15 @@ class MusicService : MediaLibraryService() {
             if (isPlaying) {
                 startRefusedNotification.cancel()
                 serviceScope.launch { startRequestedSleepTimer() }
+                // Proactively promote to foreground while the app is still visible so OEM ROMs
+                // (e.g. Xiaomi HyperOS) treat the service as a started foreground media service
+                // before the user swipes the task away from Recents.
+                mediaSession?.let { session ->
+                    ensureSessionAdded()
+                    if (!isInForeground()) {
+                        onUpdateNotification(session, startInForegroundRequired = true)
+                    }
+                }
             }
 
             lyricsWidgetUpdater.onPlaybackChanged()
@@ -1853,7 +1915,10 @@ class MusicService : MediaLibraryService() {
         override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
             lyricsWidgetUpdater.onPlaybackChanged()
             requestWidgetFullUpdate()
-            mediaSession?.let { refreshMediaSessionUi(it) }
+            mediaSession?.let { session ->
+                prefetchNeighborNotificationArtwork(session.player)
+                refreshMediaSessionUi(session)
+            }
         }
 
         override fun onTracksChanged(tracks: Tracks) {

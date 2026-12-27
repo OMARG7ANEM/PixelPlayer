@@ -709,17 +709,20 @@ private fun String.toRoute(): String = when (this) {
     else -> Screen.Home.route
 }
 
-private const val BOTTOM_NAV_TRANSITION_DURATION = 380
+private const val BOTTOM_NAV_TRANSITION_DURATION = 220
 
 private val BottomNavEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 private val MAIN_ROOT_TRANSITION_SPEC =
     tween<IntOffset>(durationMillis = BOTTOM_NAV_TRANSITION_DURATION, easing = BottomNavEasing)
 
-private val MAIN_ROOT_FADE_SPEC =
-    tween<Float>(durationMillis = BOTTOM_NAV_TRANSITION_DURATION / 2, easing = BottomNavEasing)
+private val MAIN_ROOT_FADE_IN_SPEC =
+    tween<Float>(durationMillis = 180, easing = BottomNavEasing)
 
-/** The main tabs slide half a screen sideways past each other; every other screen uses [motion]. */
+private val MAIN_ROOT_FADE_OUT_SPEC =
+    tween<Float>(durationMillis = 110, easing = BottomNavEasing)
+
+/** Snappy M3 fade-through with subtle directional motion between top-level tabs; every other screen uses [motion]. */
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.screenEnter(
     motion: ScreenMotion,
     isPop: Boolean,
@@ -727,8 +730,8 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.screenEnter(
 ): EnterTransition {
     val side = mainRootEntrySide(initialState.destination.route, targetState.destination.route, isRtl)
         ?: return motion.enter(initialState.id, targetState.id, isPop)
-    return slideInHorizontally(animationSpec = MAIN_ROOT_TRANSITION_SPEC) { width -> side * width / 2 } +
-        fadeIn(animationSpec = MAIN_ROOT_FADE_SPEC)
+    return slideInHorizontally(animationSpec = MAIN_ROOT_TRANSITION_SPEC) { width -> side * (width / 16) } +
+        fadeIn(animationSpec = MAIN_ROOT_FADE_IN_SPEC)
 }
 
 private fun AnimatedContentTransitionScope<NavBackStackEntry>.screenExit(
@@ -738,6 +741,6 @@ private fun AnimatedContentTransitionScope<NavBackStackEntry>.screenExit(
 ): ExitTransition {
     val side = mainRootEntrySide(initialState.destination.route, targetState.destination.route, isRtl)
         ?: return motion.exit(initialState.id, targetState.id, isPop)
-    return slideOutHorizontally(animationSpec = MAIN_ROOT_TRANSITION_SPEC) { width -> -side * width / 2 } +
-        fadeOut(animationSpec = MAIN_ROOT_FADE_SPEC)
+    return slideOutHorizontally(animationSpec = MAIN_ROOT_TRANSITION_SPEC) { width -> -side * (width / 16) } +
+        fadeOut(animationSpec = MAIN_ROOT_FADE_OUT_SPEC)
 }

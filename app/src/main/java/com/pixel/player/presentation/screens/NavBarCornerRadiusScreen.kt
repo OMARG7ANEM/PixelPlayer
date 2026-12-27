@@ -232,11 +232,9 @@ fun NavBarCornerRadiusContent(
                             )
 
                             Box(modifier = Modifier.weight(1f)) {
-                                Slider(
-                                    state = rememberSyncedSliderState(
-                                        value = sliderValue,
-                                        valueRange = MIN_NAV_BAR_CORNER_RADIUS.toFloat()..MAX_NAV_BAR_CORNER_RADIUS.toFloat()
-                                    ),
+                                val cornerSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+                                    value = sliderValue,
+                                    valueRange = MIN_NAV_BAR_CORNER_RADIUS.toFloat()..MAX_NAV_BAR_CORNER_RADIUS.toFloat(),
                                     onValueChange = {
                                         if (sliderValue != it) {
                                             if (it.toInt() != sliderValue.toInt()) {
@@ -244,7 +242,13 @@ fun NavBarCornerRadiusContent(
                                             }
                                             sliderValue = it.safeRadius()
                                         }
-                                    },
+                                    }
+                                )
+                                Slider(
+                                    state = cornerSlider.state,
+                                    onValueChange = cornerSlider.onValueChange,
+                                    onValueChangeFinished = cornerSlider.onValueChangeFinished,
+                                    interactionSource = cornerSlider.interactionSource,
                                     colors = SliderDefaults.colors(
                                         thumbColor = MaterialTheme.colorScheme.primary,
                                         activeTrackColor = MaterialTheme.colorScheme.primary,

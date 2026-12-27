@@ -81,7 +81,7 @@ import com.pixel.player.presentation.components.SheetTitle
 import com.pixel.player.presentation.components.pressMorphClip
 import com.pixel.player.presentation.components.rememberModalSheetState
 import com.pixel.player.presentation.components.rememberSheetCloser
-import com.pixel.player.presentation.components.rememberSyncedSliderState
+import com.pixel.player.presentation.components.rememberSmoothSliderController
 import com.pixel.player.presentation.components.sliderSemantics
 import com.pixel.player.ui.theme.SegmentedGroupCorner
 import com.pixel.player.ui.theme.SegmentedRowCorner
@@ -487,11 +487,23 @@ fun SliderSettingsItem(
         valueText: (Float) -> String,
         modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
+    val appHapticsConfig = LocalAppHapticsConfig.current
+    val sliderController = rememberSmoothSliderController(
+        value = value,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChange = onValueChange,
+        onValueChangeFinished = onValueChangeFinished,
+        onSteppedChange = if (steps > 0) {
+            { performAppCompatHapticFeedback(view, appHapticsConfig, HapticFeedbackConstantsCompat.CLOCK_TICK) }
+        } else null
+    )
     Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             modifier = modifier.fillMaxWidth().clip(SettingsRowShape)
     ) {
-        val currentValueText = valueText(value)
+        val currentValueText = valueText(sliderController.displayValue)
         Column(modifier = Modifier.padding(16.dp)) {
             // The slider speaks both texts.
             Row(
@@ -515,13 +527,10 @@ fun SliderSettingsItem(
                 )
             }
             Slider(
-                state = rememberSyncedSliderState(
-                    value = value,
-                    steps = steps,
-                    valueRange = valueRange
-                ),
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
+                state = sliderController.state,
+                onValueChange = sliderController.onValueChange,
+                onValueChangeFinished = sliderController.onValueChangeFinished,
+                interactionSource = sliderController.interactionSource,
                 modifier = Modifier.sliderSemantics(label, currentValueText)
             )
         }

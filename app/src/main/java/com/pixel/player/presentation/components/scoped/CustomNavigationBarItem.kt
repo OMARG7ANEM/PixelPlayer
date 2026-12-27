@@ -76,7 +76,7 @@ fun RowScope.CustomNavigationBarItem(
         label = "textColor"
     )
 
-    val iconScale by animateFloatAsState(
+    val iconScaleState = animateFloatAsState(
         targetValue = if (selected) 1.1f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -148,8 +148,9 @@ fun RowScope.CustomNavigationBarItem(
                     .size(iconWidth, iconHeight)
                     .clip(iconShape)
                     .graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
+                        val scale = iconScaleState.value
+                        scaleX = scale
+                        scaleY = scale
                     }
 
             ) {

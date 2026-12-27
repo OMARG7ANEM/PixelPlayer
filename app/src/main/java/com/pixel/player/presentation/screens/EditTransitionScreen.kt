@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.layout.layout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -450,16 +451,18 @@ private fun TransitionDurationSection(
 
         CrossfadeVisualizer(durationMs = settings.durationMs)
 
+        val durationSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+            value = settings.durationMs.toFloat(),
+            valueRange = 0f..12000f,
+            steps = 11,
+            snapValue = { ((it / 1000f).roundToInt() * 1000).coerceIn(0, 12000).toFloat() },
+            onValueChange = { onDurationChange(it.roundToInt()) }
+        )
         Slider(
-            state = rememberSyncedSliderState(
-                value = settings.durationMs.toFloat(),
-                steps = 11,
-                valueRange = 0f..12000f
-            ),
-            onValueChange = {
-                val snappedMs = ((it / 1000f).roundToInt() * 1000).coerceIn(0, 12000)
-                onDurationChange(snappedMs)
-            },
+            state = durationSlider.state,
+            onValueChange = durationSlider.onValueChange,
+            onValueChangeFinished = durationSlider.onValueChangeFinished,
+            interactionSource = durationSlider.interactionSource,
             modifier = Modifier.sliderSemantics(
                 name = stringResource(R.string.presentation_batch_d_transition_duration_title),
                 value = stringResource(R.string.presentation_batch_d_transition_duration_subtitle_format, durationInSeconds)
@@ -484,7 +487,7 @@ private fun TransitionDurationSection(
 private fun CrossfadeVisualizer(durationMs: Int) {
     val maxDuration = 12000f
     val normalized = durationMs.coerceIn(0, 12000)
-    val overlapFactor by animateFloatAsState(targetValue = normalized / maxDuration, label = "width")
+    val overlapFactorState = animateFloatAsState(targetValue = normalized / maxDuration, label = "width")
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -539,7 +542,14 @@ private fun CrossfadeVisualizer(durationMs: Int) {
 
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.1f + (overlapFactor * 0.4f))
+                    .layout { measurable, constraints ->
+                        val fraction = (0.1f + (overlapFactorState.value * 0.4f)).coerceIn(0.1f, 0.5f)
+                        val width = (constraints.maxWidth * fraction).roundToInt().coerceIn(0, constraints.maxWidth)
+                        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(width, placeable.height) {
+                            placeable.place(0, 0)
+                        }
+                    }
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerLow)
                     .height(32.dp)

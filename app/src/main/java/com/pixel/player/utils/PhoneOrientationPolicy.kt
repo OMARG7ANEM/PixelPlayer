@@ -1,34 +1,22 @@
 package com.pixel.player.utils
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 
-/** Smallest screen width at which Android treats a display as a tablet or unfolded foldable. */
-private const val LargeScreenSmallestWidthDp = 600
-
 /**
- * Keeps phones in portrait while tablets and unfolded foldables rotate freely. Android 16+ ignores
- * orientation requests on large screens anyway, so the width check only matters for older tablets.
+ * Allows both phones and tablets to follow the user's system portrait/landscape orientation
+ * smoothly without locking phones to portrait.
  */
 object PhoneOrientationPolicy : Application.ActivityLifecycleCallbacks {
 
-    @SuppressLint("SourceLockedOrientationActivity")
     fun apply(activity: Activity) {
-        val isPhone = activity.resources.configuration.smallestScreenWidthDp < LargeScreenSmallestWidthDp
-        val orientation = if (isPhone) {
-            ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        if (activity.requestedOrientation != orientation) {
-            activity.requestedOrientation = orientation
+        if (activity.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
-    // Applied before onCreate so a phone held sideways never lays out in landscape first.
     override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) = apply(activity)
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit

@@ -13,8 +13,13 @@ package com.pixel.player.presentation.components.scoped
 /** Converts a padding provider value exactly like the card's outer layout does. */
 internal fun sheetHorizontalPaddingPx(paddingPx: Float): Int = paddingPx.toInt().coerceAtLeast(0)
 
-internal fun measuresPlayerContentAtFullWidth(expansionFraction: Float): Boolean =
-    expansionFraction > 0f
+/**
+ * Always measure the player content at full sheet width — including while collapsed — so the warm
+ * FullPlayerContent never experiences a 520 dp -> full-width relayout hitch on frame 1 of an
+ * expand drag on tablets. The mini player is inset back by the same horizontal padding.
+ */
+@Suppress("UNUSED_PARAMETER")
+internal fun measuresPlayerContentAtFullWidth(expansionFraction: Float): Boolean = true
 
 internal fun playerContentWidthPx(
     cardInnerWidthPx: Int,

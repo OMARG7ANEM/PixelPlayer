@@ -162,12 +162,7 @@ fun ArtistDetailScreen(
         viewModel.messages.collect { playerViewModel.sendToast(it) }
     }
 
-    // Saved, because a scroll position is restored on the full list only.
-    var isTransitionFinished by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(300)
-        isTransitionFinished = true
-    }
+    // Render full album song lists immediately; LazyColumn virtualizes off-screen rows natively.
 
     val lazyListState = rememberLazyListState()
     val favoriteIds by playerViewModel.favoriteSongIds.collectAsStateWithLifecycle()
@@ -335,10 +330,8 @@ fun ArtistDetailScreen(
                             )
                         }
                     }
-                    val displayedSongs = remember(isTransitionFinished) {
-                        { section: ArtistAlbumSection ->
-                            if (isTransitionFinished) section.songs else section.songs.take(5)
-                        }
+                    val displayedSongs = remember {
+                        { section: ArtistAlbumSection -> section.songs }
                     }
                     val visibleSongs = remember(visibleSections, visibleSectionKeys, isSectionExpanded, displayedSongs) {
                         derivedStateOf {

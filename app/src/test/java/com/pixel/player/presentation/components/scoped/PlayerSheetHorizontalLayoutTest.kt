@@ -60,14 +60,19 @@ class PlayerSheetHorizontalLayoutTest {
     }
 
     @Test
-    fun collapsedPlayer_keepsTheCardWidthWithoutOffsets() {
+    fun collapsedPlayer_keepsFullSheetWidthToAvoidFrameOneRelayout() {
         val cardWidthPx = cardInnerWidthPx(36, 36)
 
-        assertFalse(measuresPlayerContentAtFullWidth(0f))
-        assertEquals(cardWidthPx, playerContentWidthPx(cardWidthPx, 36, 36, expansionFraction = 0f))
-        assertEquals(0, playerContentOffsetXPx(36, expansionFraction = 0f))
-        assertEquals(cardWidthPx, miniPlayerLayerWidthPx(cardWidthPx, 36, 36, expansionFraction = 0f))
-        assertEquals(0, miniPlayerLayerOffsetXPx(36, expansionFraction = 0f))
+        assertTrue(measuresPlayerContentAtFullWidth(0f))
+        assertEquals(sheetWidthPx, playerContentWidthPx(cardWidthPx, 36, 36, expansionFraction = 0f))
+        assertEquals(-36, playerContentOffsetXPx(36, expansionFraction = 0f))
+        assertEquals(cardWidthPx, miniPlayerLayerWidthPx(sheetWidthPx, 36, 36, expansionFraction = 0f))
+        assertEquals(36, miniPlayerLayerOffsetXPx(36, expansionFraction = 0f))
+        assertEquals(
+            0,
+            playerContentOffsetXPx(36, expansionFraction = 0f) +
+                miniPlayerLayerOffsetXPx(36, expansionFraction = 0f)
+        )
     }
 
     @Test

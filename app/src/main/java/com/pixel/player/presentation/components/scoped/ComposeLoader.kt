@@ -11,11 +11,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
+import kotlin.math.abs
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+
+private const val SEEK_JUMP_THRESHOLD_MS = 350.0
+private const val DRIFT_CATCH_UP_MS = 600.0
+private const val MAX_FRAME_STEP_NANOS = 100_000_000L
 
 @Composable
 fun DeferAt(
@@ -50,8 +55,15 @@ fun rememberSmoothProgress(
     totalDuration: Long,
     sampleWhilePlayingMs: Long = 200L,
     sampleWhilePausedMs: Long = 800L,
-    isVisible: Boolean = true
+    isVisible: Boolean = true,
+    playbackSpeedProvider: () -> Float = { 1f }
 ): Pair<androidx.compose.runtime.State<Float>, androidx.compose.runtime.State<Long>> {
+    // Unused legacy polling args retained for binary/source compatibility; playback progress now
+    // extrapolates continuously on every display vsync while playing and suspends completely when
+    // paused or off-screen.
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredSamplingHints = sampleWhilePlayingMs + sampleWhilePausedMs
+
     // The effect below runs after the first frame, so that one needs the position from here. Reading
     // it unobserved keeps the position's ticks from recomposing the caller.
     val initialPosition = remember {
@@ -65,42 +77,89 @@ fun rememberSmoothProgress(
 
     val latestPositionProvider by rememberUpdatedState(newValue = currentPositionProvider)
     val latestIsPlayingProvider by rememberUpdatedState(newValue = isPlayingProvider)
-    val latestSampleWhilePlayingMs by rememberUpdatedState(sampleWhilePlayingMs)
-    val latestSampleWhilePausedMs by rememberUpdatedState(sampleWhilePausedMs)
     val latestIsVisible by rememberUpdatedState(isVisible)
+    val latestPlaybackSpeedProvider by rememberUpdatedState(playbackSpeedProvider)
 
     val safeUpperBound = totalDuration.coerceAtLeast(0L)
     val safeDuration = totalDuration.coerceAtLeast(1L)
 
     LaunchedEffect(totalDuration) {
-        fun sampleNow() {
-            val rawPosition = latestPositionProvider()
-            val clampedPosition = rawPosition.coerceIn(0L, safeUpperBound)
-            sampledPosition = clampedPosition
-            sampledFraction = (clampedPosition / safeDuration.toFloat()).coerceIn(0f, 1f)
+        var exactMs = latestPositionProvider().coerceIn(0L, safeUpperBound).toDouble()
+        var lastReportedMs = exactMs.toLong()
+        var pace = 1.0
+
+        fun snapTo(positionMs: Long) {
+            val clamped = positionMs.coerceIn(0L, safeUpperBound)
+            exactMs = clamped.toDouble()
+            lastReportedMs = clamped
+            pace = 1.0
+            sampledPosition = clamped
+            sampledFraction = (clamped / safeDuration.toFloat()).coerceIn(0f, 1f)
         }
 
-        sampleNow()
+        snapTo(lastReportedMs)
 
         while (isActive) {
-            val isVisible = latestIsVisible
-            val isPlaying = latestIsPlayingProvider()
-
-            if (!isVisible || !isPlaying) {
-                val initialPos = latestPositionProvider()
+            if (!latestIsVisible || !latestIsPlayingProvider()) {
+                val restingReportedMs = latestPositionProvider().coerceIn(0L, safeUpperBound)
+                if (restingReportedMs != lastReportedMs || sampledPosition != restingReportedMs) {
+                    snapTo(restingReportedMs)
+                }
+                val baselinePos = lastReportedMs
                 snapshotFlow {
-                    latestIsVisible && (latestIsPlayingProvider() || latestPositionProvider() != initialPos)
+                    latestIsVisible &&
+                        (latestIsPlayingProvider() ||
+                            latestPositionProvider().coerceIn(0L, safeUpperBound) != baselinePos)
                 }.first { it }
 
-                sampleNow()
+                snapTo(latestPositionProvider())
                 if (!latestIsVisible || !latestIsPlayingProvider()) {
                     continue
                 }
             }
 
-            val delayMillis = latestSampleWhilePlayingMs
-            delay(delayMillis.coerceAtLeast(1L))
-            sampleNow()
+            var lastFrameNanos = Long.MIN_VALUE
+            pace = 1.0
+            while (
+                isActive &&
+                withFrameNanos { frameNanos ->
+                    if (!latestIsVisible || !latestIsPlayingProvider()) {
+                        return@withFrameNanos false
+                    }
+
+                    val reported = latestPositionProvider().coerceIn(0L, safeUpperBound)
+                    if (reported != lastReportedMs) {
+                        lastReportedMs = reported
+                        val driftMs = reported - exactMs
+                        if (abs(driftMs) >= SEEK_JUMP_THRESHOLD_MS) {
+                            exactMs = reported.toDouble()
+                            pace = 1.0
+                        } else {
+                            // Gently steer pace toward player clock without stalling or stepping back.
+                            pace = (1.0 + driftMs / DRIFT_CATCH_UP_MS).coerceIn(0.5, 1.5)
+                        }
+                    }
+
+                    if (lastFrameNanos != Long.MIN_VALUE) {
+                        val stepNanos = (frameNanos - lastFrameNanos).coerceIn(0L, MAX_FRAME_STEP_NANOS)
+                        val speed = latestPlaybackSpeedProvider()
+                            .takeIf { it.isFinite() && it > 0f } ?: 1f
+                        exactMs = (exactMs + (stepNanos / 1_000_000.0) * speed * pace)
+                            .coerceIn(0.0, safeUpperBound.toDouble())
+                    }
+                    lastFrameNanos = frameNanos
+
+                    val nextFraction = (exactMs / safeDuration.toDouble()).toFloat().coerceIn(0f, 1f)
+                    if (nextFraction != sampledFraction) {
+                        sampledFraction = nextFraction
+                    }
+                    val nextPosition = exactMs.toLong()
+                    if (nextPosition != sampledPosition) {
+                        sampledPosition = nextPosition
+                    }
+                    true
+                }
+            ) Unit
         }
     }
 

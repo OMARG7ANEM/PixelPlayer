@@ -42,7 +42,10 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -236,18 +239,24 @@ private fun DeckUi(
                         Text(deckState.song?.title?.let { titleLabel(it) } ?: stringResource(R.string.presentation_batch_d_mashup_no_song_loaded), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(deckState.song?.artist?.let { artistLabel(it) } ?: stringResource(R.string.presentation_batch_d_mashup_artist_placeholder), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Spacer(Modifier.height(8.dp))
+                        var pendingSeek by remember(deckState.song?.id) { mutableFloatStateOf(deckState.progress) }
+                        val seekSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+                            value = deckState.progress,
+                            valueRange = 0f..1f,
+                            onValueChange = { pendingSeek = it },
+                            onValueChangeFinished = { onSeek(pendingSeek) }
+                        )
                         Slider(
-                            state = rememberSyncedSliderState(
-                                value = deckState.progress,
-                                valueRange = 0f..1f
-                            ),
-                            onValueChange = onSeek,
+                            state = seekSlider.state,
+                            onValueChange = seekSlider.onValueChange,
+                            onValueChangeFinished = seekSlider.onValueChangeFinished,
+                            interactionSource = seekSlider.interactionSource,
                             enabled = deckState.song != null,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .sliderSemantics(
                                     name = deckState.song?.title ?: stringResource(R.string.presentation_batch_d_mashup_no_song_loaded),
-                                    value = percentText(deckState.progress)
+                                    value = percentText(seekSlider.state.value)
                                 )
                         )
                     }
@@ -315,9 +324,22 @@ private fun SliderControl(
     label: String, value: Float, valueText: String, onValueChange: (Float) -> Unit, valueRange: ClosedFloatingPointRange<Float>,
     steps: Int = 0, enabled: Boolean, endContent: @Composable (() -> Unit)? = null
 ) {
+    val sliderController = com.pixel.player.presentation.components.rememberSmoothSliderController(
+        value = value,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChange = onValueChange
+    )
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(60.dp), color = if(enabled) LocalContentColor.current else LocalContentColor.current.copy(alpha = 0.38f))
-        Slider(state = rememberSyncedSliderState(value = value, steps = steps, valueRange = valueRange), onValueChange = onValueChange, modifier = Modifier.weight(1f).sliderSemantics(label, valueText), enabled = enabled)
+        Slider(
+            state = sliderController.state,
+            onValueChange = sliderController.onValueChange,
+            onValueChangeFinished = sliderController.onValueChangeFinished,
+            interactionSource = sliderController.interactionSource,
+            modifier = Modifier.weight(1f).sliderSemantics(label, valueText),
+            enabled = enabled
+        )
         if (endContent != null) {
             Box(modifier = Modifier.width(40.dp), contentAlignment = Alignment.Center) { endContent() }
         }
@@ -326,14 +348,25 @@ private fun SliderControl(
 
 @Composable
 private fun Crossfader(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+    val crossfaderSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+        value = value,
+        valueRange = -1f..1f,
+        onValueChange = onValueChange
+    )
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(stringResource(R.string.presentation_batch_d_mashup_crossfader), style = MaterialTheme.typography.titleMedium)
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text(stringResource(R.string.presentation_batch_d_mashup_deck_1), style = MaterialTheme.typography.bodyMedium)
-            Slider(state = rememberSyncedSliderState(value = value, valueRange = -1f..1f), onValueChange = onValueChange, modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 8.dp)
-                .sliderSemantics(stringResource(R.string.presentation_batch_d_mashup_crossfader)))
+            Slider(
+                state = crossfaderSlider.state,
+                onValueChange = crossfaderSlider.onValueChange,
+                onValueChangeFinished = crossfaderSlider.onValueChangeFinished,
+                interactionSource = crossfaderSlider.interactionSource,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 8.dp)
+                    .sliderSemantics(stringResource(R.string.presentation_batch_d_mashup_crossfader))
+            )
             Text(stringResource(R.string.presentation_batch_d_mashup_deck_2), style = MaterialTheme.typography.bodyMedium)
         }
     }

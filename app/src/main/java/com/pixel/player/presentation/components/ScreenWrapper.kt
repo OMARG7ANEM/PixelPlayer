@@ -25,6 +25,7 @@ import androidx.compose.runtime.LocalHostDefaultProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -237,7 +239,18 @@ internal fun ScreenSurface(
         } else 1f
     } else depth.value
 
-    val blurEffectCache = remember { BlurEffectCache() }
+    val localDensity = LocalDensity.current
+    val navBlurRadiusPx = remember(navigationBlur, depth, surfaceVisibility, progressAtRelease, popCommitted, isReturning, shouldRunDepthEffects, screenMotion, localDensity) {
+        derivedStateOf {
+            if (!navigationBlur || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                0f
+            } else {
+                val blurDp = NavigationBlurRadiusDp * depthAmount()
+                if (blurDp <= 0.1f) 0f else (with(localDensity) { blurDp.dp.toPx() } / 4f).roundToInt() * 4f
+            }
+        }
+    }
+    val roundedShapeCache = remember { ScreenCornerShapeCache() }
     // Screens arrive from the end side of the reading direction and leave towards it.
     val endSide = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
 
@@ -245,10 +258,15 @@ internal fun ScreenSurface(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // Keep both the graphicsLayer modifier and its compositingStrategy stable across the
-                // screen's lifetime: flipping the strategy mid-transition flashes the outgoing screen
-                // for a frame. Main root tab switches skip the offscreen layer while no deeper screen
-                // is visible. Blur shares this layer, reusing a cached, 2px-quantized RenderEffect.
+                // Run navigation blur through halfResolutionBlur (adaptive 1/2 to 1/4 scale on
+                // 3.2K tablets) instead of blurring the full-resolution screen buffer.
+                .then(
+                    if (navigationBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Modifier.halfResolutionBlur(navBlurRadiusPx)
+                    } else {
+                        Modifier
+                    }
+                )
                 .graphicsLayer {
                     var radius = cornerRadius.value
                     val visibility = surfaceVisibility.value.coerceIn(0f, 1f)
@@ -330,22 +348,21 @@ internal fun ScreenSurface(
                         }
                     }
                     alpha = surfaceAlpha
-                    compositingStrategy = if (shouldRunDepthEffects) {
+                    // Only allocate an offscreen FBO while actively transitioning or clipped/fading;
+                    // resting detail/settings screens use CompositingStrategy.Auto so 3.2K tablets
+                    // avoid a ~25 MB full-screen offscreen blit on every scroll and slider frame.
+                    val isTransitioning = transition.currentState != EnterExitState.Visible ||
+                        transition.targetState != EnterExitState.Visible
+                    compositingStrategy = if (shouldRunDepthEffects && (isTransitioning || surfaceAlpha < 0.999f)) {
                         CompositingStrategy.Offscreen
                     } else {
                         CompositingStrategy.Auto
                     }
                     if (shouldRunDepthEffects && radius > 0.5f) {
-                        shape = RoundedCornerShape(radius.dp)
+                        shape = roundedShapeCache.get(radius)
                         clip = true
                     } else {
                         clip = false
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        val blurDp = if (navigationBlur) NavigationBlurRadiusDp * depthAmount() else 0f
-                        // Quantized to 4px steps and backed by BlurEffectCache's shared pool.
-                        val quantizedPx = (blurDp.dp.toPx() / 4f).roundToInt() * 4f
-                        renderEffect = blurEffectCache.get(quantizedPx)
                     }
                 }
                 .background(MaterialTheme.colorScheme.background)
@@ -404,4 +421,19 @@ private fun NavigationButtonsFade(reportedColor: State<Color>, modifier: Modifie
             .windowInsetsBottomHeight(WindowInsets.tappableElement)
             .background(fade)
     )
+}
+
+/** Caches RoundedCornerShape instances quantized to 1 dp steps during screen transitions. */
+private class ScreenCornerShapeCache {
+    private var lastRadiusDp = -1
+    private var lastShape: RoundedCornerShape = RoundedCornerShape(0.dp)
+
+    fun get(radiusDp: Float): RoundedCornerShape {
+        val quantized = radiusDp.roundToInt().coerceAtLeast(0)
+        if (quantized != lastRadiusDp) {
+            lastRadiusDp = quantized
+            lastShape = RoundedCornerShape(quantized.dp)
+        }
+        return lastShape
+    }
 }

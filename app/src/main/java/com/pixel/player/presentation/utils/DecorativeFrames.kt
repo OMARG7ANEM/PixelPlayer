@@ -173,5 +173,51 @@ internal fun rememberLoopingPhase(running: Boolean, periodMillis: Int): FloatSta
     return phase
 }
 
+/**
+ * Native-refresh-rate counterpart to [advanceOnDecorativeFrames]: advances on every display vsync
+ * so linear scrolling and seekbar waves never exhibit 3:2 pull-down judder on 90 Hz or 144 Hz
+ * displays. Respects [MotionDurationScale] and pauses when animations are disabled.
+ */
+internal suspend fun advanceOnDisplayFrames(onAdvance: (elapsedNanos: Long) -> Boolean) {
+    val motionScale = currentCoroutineContext()[MotionDurationScale]
+    val durationScale = { motionScale?.scaleFactor ?: 1f }
+    var isRunning = true
+    while (isRunning) {
+        var previousNanos = -1L
+        val onVsync: (Long) -> Boolean = { frameNanos ->
+            val scale = durationScale()
+            if (scale > 0f) {
+                val sinceNanos = previousNanos
+                previousNanos = frameNanos
+                if (sinceNanos >= 0L) {
+                    val stepNanos = (frameNanos - sinceNanos).coerceAtMost(MaxStepNanos)
+                    isRunning = onAdvance((stepNanos / scale).toLong())
+                }
+            }
+            isRunning && scale > 0f
+        }
+        while (withInfiniteAnimationFrameNanos(onVsync)) Unit
+        if (isRunning) snapshotFlow(durationScale).first { it > 0f }
+    }
+}
+
+/**
+ * Runs from 0 to 1 every [periodMillis] and wraps, synced to every display vsync (no 60-on-144 Hz
+ * cadence judder). Pauses automatically while [!running] or [LocalCoveredByPlayer] is true.
+ */
+@Composable
+internal fun rememberDisplayLoopingPhase(running: Boolean, periodMillis: Int): FloatState {
+    val phase = remember { mutableFloatStateOf(0f) }
+    val isMoving = running && !LocalCoveredByPlayer.current.value
+    LaunchedEffect(isMoving, periodMillis) {
+        if (!isMoving) return@LaunchedEffect
+        advanceOnDisplayFrames { elapsedNanos ->
+            phase.floatValue = (phase.floatValue + elapsedNanos / (periodMillis * NanosPerMilli)) % 1f
+            true
+        }
+    }
+    return phase
+}
+
 /** From 0 to 1 and back to 0 over one looping [phase], so that nothing jumps where it wraps. */
 internal fun thereAndBack(phase: Float): Float = 1f - abs(2f * phase - 1f)

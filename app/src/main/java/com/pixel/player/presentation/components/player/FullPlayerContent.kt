@@ -694,6 +694,11 @@ fun FullPlayerContent(
         )
     }
 
+    val defaultPlaybackSpeed by playerViewModel.defaultPlaybackSpeed.collectAsStateWithLifecycle()
+    val songPlaybackSpeed by playerViewModel.currentSongPlaybackSpeed.collectAsStateWithLifecycle()
+    val latestEffectivePlaybackSpeed = rememberUpdatedState(songPlaybackSpeed ?: defaultPlaybackSpeed)
+    val playbackSpeedProvider = remember { { latestEffectivePlaybackSpeed.value } }
+
     val playerProgressSection: @Composable () -> Unit = {
         FullPlayerProgressSection(
             gate = sectionGates.progress,
@@ -707,6 +712,7 @@ fun FullPlayerContent(
             onSeek = onSeek,
             expansionFractionProvider = expansionFractionProvider,
             isPlayingProvider = isPlayingProvider,
+            playbackSpeedProvider = playbackSpeedProvider,
             currentSheetState = currentSheetState,
             progressActiveColor = progressActiveColor,
             playerOnBaseColor = playerOnBaseColor,
@@ -1566,6 +1572,7 @@ private fun FullPlayerProgressSection(
     onSeek: (Long) -> Unit,
     expansionFractionProvider: () -> Float,
     isPlayingProvider: () -> Boolean,
+    playbackSpeedProvider: () -> Float,
     currentSheetState: PlayerSheetState,
     progressActiveColor: Color,
     playerOnBaseColor: Color,
@@ -1602,6 +1609,7 @@ private fun FullPlayerProgressSection(
         onSeek = onSeek,
         expansionFractionProvider = expansionFractionProvider,
         isPlayingProvider = isPlayingProvider,
+        playbackSpeedProvider = playbackSpeedProvider,
         currentSheetState = currentSheetState,
         activeTrackColor = progressActiveColor,
         inactiveTrackColor = playerOnBaseColor.copy(alpha = 0.2f),
@@ -2192,6 +2200,7 @@ private fun PlayerProgressBarSection(
     onSeek: (Long) -> Unit,
     expansionFractionProvider: () -> Float,
     isPlayingProvider: () -> Boolean,
+    playbackSpeedProvider: () -> Float = { 1f },
     currentSheetState: PlayerSheetState,
     activeTrackColor: Color,
     inactiveTrackColor: Color,
@@ -2205,11 +2214,6 @@ private fun PlayerProgressBarSection(
     val progressSectionHorizontalInset = 0.dp
     val isVisible by remember(expansionFractionProvider) {
         derivedStateOf { expansionFractionProvider() > 0.01f }
-    }
-    val isExpanded by remember(currentSheetState, expansionFractionProvider) {
-        derivedStateOf {
-            currentSheetState == PlayerSheetState.EXPANDED && expansionFractionProvider() >= 0.995f
-        }
     }
     val shouldRunRealtimeUpdates = allowRealtimeUpdates && isVisible
     val shouldSampleProgress = isVisible
@@ -2227,9 +2231,8 @@ private fun PlayerProgressBarSection(
         isPlayingProvider = isPlayingProvider,
         currentPositionProvider = currentPositionProvider,
         totalDuration = displayDurationValue,
-        sampleWhilePlayingMs = if (shouldRunRealtimeUpdates && isExpanded) 180L else 500L,
-        sampleWhilePausedMs = 800L,
-        isVisible = shouldSampleProgress
+        isVisible = shouldSampleProgress && allowRealtimeUpdates,
+        playbackSpeedProvider = playbackSpeedProvider
     )
 
     val scrub = rememberSeekbarScrub(songId) { smoothProgressState.value }

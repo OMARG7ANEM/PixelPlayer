@@ -206,12 +206,7 @@ fun GenreDetailScreen(
     // Height of the floating selection actions, measured from the bottom of the screen.
     var selectionActionsOverlayHeight by remember { mutableStateOf(0.dp) }
 
-    // Saved, because a scroll position is restored on the full list only.
-    var isTransitionFinished by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(300)
-        isTransitionFinished = true
-    }
+    // Render full genre list immediately; LazyColumn virtualizes off-screen items natively.
 
     val density = LocalDensity.current
     val darkMode = LocalPixelPlayerDarkTheme.current
@@ -324,11 +319,7 @@ fun GenreDetailScreen(
                 .nestedScroll(topBarState.nestedScrollConnection)
                 .background(MaterialTheme.colorScheme.background)
         ) {
-            val displayItems = if (isTransitionFinished || uiState.flattenedItems.size < 20) {
-                uiState.flattenedItems
-            } else {
-                uiState.flattenedItems.take(20)
-            }
+            val displayItems = uiState.flattenedItems
             // Headers, spacers and dividers share the list with the songs but are not selectable.
             val dragSelectSongAt: (Int) -> Song? = remember(displayItems) {
                 { index ->

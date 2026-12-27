@@ -128,7 +128,7 @@ fun SettingsScreen(
             if (searchFieldValue.selection != TextRange(searchFieldValue.text.length)) {
                 searchFieldValue = searchFieldValue.copy(selection = TextRange(searchFieldValue.text.length))
             }
-            kotlinx.coroutines.delay(150)
+            androidx.compose.runtime.withFrameNanos { }
             searchFocusRequester.requestFocus()
             shouldFocusSearch = false
         }

@@ -38,10 +38,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +64,7 @@ import com.pixel.player.presentation.components.WavySliderExpressive
 import com.pixel.player.presentation.components.player.AnimatedPlaybackControls
 import com.pixel.player.presentation.components.player.seekbar.rememberSeekbarScrub
 import com.pixel.player.presentation.components.rememberArtworkTargetSize
+import com.pixel.player.presentation.components.scoped.rememberSmoothProgress
 import com.pixel.player.presentation.viewmodel.ExternalFileState
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
 import com.pixel.player.presentation.viewmodel.closesCard
@@ -277,11 +280,22 @@ private fun ExternalPlayerProgressSection(
     progressColor: androidx.compose.ui.graphics.Color,
     playerViewModel: PlayerViewModel
 ) {
-    val playbackPosition by playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
-    val position = playbackPosition.coerceIn(0L, totalDuration)
-    val progressFraction = if (totalDuration > 0) position.toFloat() / totalDuration else 0f
+    val playbackPositionState = playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
+    val latestIsPlaying = rememberUpdatedState(isPlaying)
+    val (smoothProgressState, _) = rememberSmoothProgress(
+        isPlayingProvider = { latestIsPlaying.value },
+        currentPositionProvider = { playbackPositionState.value },
+        totalDuration = totalDuration,
+        isVisible = true
+    )
 
-    val scrub = rememberSeekbarScrub(songId) { progressFraction }
+    val scrub = rememberSeekbarScrub(songId) { smoothProgressState.value }
+    val coarsePositionMs by remember(totalDuration, scrub) {
+        derivedStateOf {
+            val ms = (scrub.shown() * totalDuration).roundToLong().coerceIn(0L, totalDuration.coerceAtLeast(0L))
+            (ms / 1000L) * 1000L
+        }
+    }
 
     WavySliderExpressive(
         value = scrub::shown,
@@ -310,7 +324,7 @@ private fun ExternalPlayerProgressSection(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = formatDuration(position),
+                text = formatDuration(coarsePositionMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

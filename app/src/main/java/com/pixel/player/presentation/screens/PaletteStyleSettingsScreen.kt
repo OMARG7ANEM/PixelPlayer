@@ -596,11 +596,33 @@ private fun PaletteAccuracySlider(
 ) {
     val clampedValue = AlbumArtColorAccuracy.clamp(value)
     val hapticFeedback = LocalHapticFeedback.current
-    var lastDispatchedValue by remember { mutableIntStateOf(clampedValue) }
+    var draftAccuracy by remember { mutableIntStateOf(clampedValue) }
 
     LaunchedEffect(clampedValue) {
-        lastDispatchedValue = clampedValue
+        draftAccuracy = clampedValue
     }
+
+    val sliderController = com.pixel.player.presentation.components.rememberSmoothSliderController(
+        value = clampedValue.toFloat(),
+        valueRange = AlbumArtColorAccuracy.MIN.toFloat()..AlbumArtColorAccuracy.MAX.toFloat(),
+        steps = AlbumArtColorAccuracy.STEPS,
+        snapValue = { AlbumArtColorAccuracy.clamp(it.roundToInt()).toFloat() },
+        onValueChange = { nextFloat ->
+            val nextValue = AlbumArtColorAccuracy.clamp(nextFloat.roundToInt())
+            if (nextValue != draftAccuracy) {
+                if (hapticsEnabled) {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                draftAccuracy = nextValue
+            }
+        },
+        // Defer 5x full bitmap decode + palette extraction until finger release so dragging stays 144 Hz.
+        onValueChangeFinished = {
+            if (draftAccuracy != clampedValue) {
+                onValueChange(draftAccuracy)
+            }
+        }
+    )
 
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -638,7 +660,7 @@ private fun PaletteAccuracySlider(
             ) {
                 Text(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    text = accuracySummaryText(clampedValue),
+                    text = accuracySummaryText(draftAccuracy),
                     style = MaterialTheme.typography.labelLarge,
                     color = scheme.onPrimaryContainer,
                     fontWeight = FontWeight.SemiBold
@@ -647,21 +669,10 @@ private fun PaletteAccuracySlider(
         }
 
         Slider(
-            state = rememberSyncedSliderState(
-                value = clampedValue.toFloat(),
-                steps = AlbumArtColorAccuracy.STEPS,
-                valueRange = AlbumArtColorAccuracy.MIN.toFloat()..AlbumArtColorAccuracy.MAX.toFloat()
-            ),
-            onValueChange = {
-                val nextValue = AlbumArtColorAccuracy.clamp(it.roundToInt())
-                if (nextValue == lastDispatchedValue) return@Slider
-
-                if (hapticsEnabled) {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                }
-                lastDispatchedValue = nextValue
-                onValueChange(nextValue)
-            },
+            state = sliderController.state,
+            onValueChange = sliderController.onValueChange,
+            onValueChangeFinished = sliderController.onValueChangeFinished,
+            interactionSource = sliderController.interactionSource,
             colors = SliderDefaults.colors(
                 thumbColor = scheme.primary,
                 activeTrackColor = scheme.primary,
@@ -671,7 +682,7 @@ private fun PaletteAccuracySlider(
             ),
             modifier = Modifier.sliderSemantics(
                 name = stringResource(R.string.presentation_batch_f_color_accuracy_title),
-                value = accuracySummaryText(clampedValue)
+                value = accuracySummaryText(draftAccuracy)
             )
         )
 

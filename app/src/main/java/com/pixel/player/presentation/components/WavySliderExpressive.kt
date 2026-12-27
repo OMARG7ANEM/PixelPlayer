@@ -14,16 +14,12 @@ import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -41,8 +37,6 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.times
 import com.pixel.player.presentation.components.player.seekbar.normalizedSeekValue
 import com.pixel.player.presentation.components.player.seekbar.seekbarInput
-import com.pixel.player.presentation.utils.runOnDecorativeFrames
-import kotlin.math.abs
 
 /** A seek bar whose played part is a wave. [value] and what the callbacks get run from 0 to 1. */
 @Composable
@@ -79,9 +73,8 @@ fun WavySliderExpressive(
         Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
     }
 
-    // Read through the latest provider instead of capturing the first one: callers may swap the
-    // state object backing `value` (for example a remember() keyed on the current song), and a
-    // captured lambda would keep reading the abandoned state forever.
+    // Read through the latest provider directly in draw phase: gives 0-frame-delay finger tracking
+    // while scrubbing and native-vsync smooth motion when fed by a continuous progress clock.
     val latestValueProvider by rememberUpdatedState(value)
 
     val normalizedValueState = remember {
@@ -90,15 +83,16 @@ fun WavySliderExpressive(
 
     var isInteracting by remember { mutableStateOf(false) }
 
-    val thumbInteractionFraction by animateFloatAsState(
+    // Kept as State<Float> and read only inside draw/gap lambdas so press/release never recomposes.
+    val thumbInteractionFractionState = animateFloatAsState(
         targetValue = if (isInteracting) 1f else 0f,
-        animationSpec = tween(250, easing = FastOutSlowInEasing),
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "ThumbInteractionAnim"
     )
     val isWaving = enabled && isPlaying && !isInteracting
 
     // Widens the gap for the wave; the wave's own height is animated by WavyProgressTrack.
-    val animatedAmplitude by animateFloatAsState(
+    val animatedAmplitudeState = animateFloatAsState(
         targetValue = if (isWaving) 1f else 0f,
         animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
         label = "amplitude"
@@ -106,7 +100,7 @@ fun WavySliderExpressive(
 
     val currentHalfWidth = remember(thumbRadius, strokeWidth) {
         derivedStateOf {
-            val fraction = thumbInteractionFraction
+            val fraction = thumbInteractionFractionState.value
             val radius = thumbRadius
             val halfStroke = strokeWidth * 0.6f
             radius * (1f - fraction) + halfStroke * fraction
@@ -115,59 +109,10 @@ fun WavySliderExpressive(
 
     val dynamicGapSize = remember {
         derivedStateOf {
-            val fraction = thumbInteractionFraction
+            val fraction = thumbInteractionFractionState.value
             val idleGap = 6.dp
             val draggingGap = currentHalfWidth.value + 1.2.dp
             idleGap + (draggingGap - idleGap) * fraction
-        }
-    }
-
-    val renderedNormalizedProgress = remember {
-        mutableFloatStateOf(normalizedSeekValue(latestValueProvider()))
-    }
-    var lastProgressUpdateNanos by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(isInteracting, enabled, isVisible, normalizedValueState) {
-        snapshotFlow { normalizedValueState.value }.collect { target ->
-            if (!enabled || isInteracting || !isVisible) {
-                renderedNormalizedProgress.floatValue = target
-                lastProgressUpdateNanos = System.nanoTime()
-                return@collect
-            }
-
-            val start = renderedNormalizedProgress.floatValue
-            if (abs(start - target) > 0.1f) {
-                renderedNormalizedProgress.floatValue = target
-                lastProgressUpdateNanos = System.nanoTime()
-                return@collect
-            }
-
-            val nowNanos = System.nanoTime()
-            val intervalMs = if (lastProgressUpdateNanos == 0L) {
-                180L
-            } else {
-                ((nowNanos - lastProgressUpdateNanos) / 1_000_000L).coerceIn(1L, 250L)
-            }
-            lastProgressUpdateNanos = nowNanos
-
-            if (abs(start - target) <= 0.0001f) {
-                renderedNormalizedProgress.floatValue = target
-                return@collect
-            }
-
-            val durationNanos = (intervalMs * 900_000L).coerceAtLeast(1_000_000L)
-            var startFrameNanos = 0L
-            // On the same frames as the wave, or the two would keep the player at 120 fps.
-            runOnDecorativeFrames { frameNanos ->
-                if (startFrameNanos == 0L) startFrameNanos = frameNanos
-                // Re-read the target every frame so the drawn position keeps converging even if an
-                // upstream emission is missed while this smoothing pass runs.
-                val liveTarget = normalizedValueState.value
-                val elapsedNanos = (frameNanos - startFrameNanos).coerceAtLeast(0L)
-                val fraction = (elapsedNanos.toDouble() / durationNanos.toDouble()).toFloat().coerceIn(0f, 1f)
-                renderedNormalizedProgress.floatValue =
-                    if (fraction < 1f) start + (liveTarget - start) * fraction else liveTarget
-                fraction < 1f
-            }
         }
     }
 
@@ -195,10 +140,11 @@ fun WavySliderExpressive(
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             if (isVisible) {
                 WavyProgressTrack(
-                    progress = { renderedNormalizedProgress.floatValue },
+                    progress = { normalizedValueState.value },
                     isWaving = isWaving,
                     gapSize = {
-                        2f * dynamicGapSize.value * (1.0f + 0.1573f * animatedAmplitude * animatedAmplitude)
+                        val amp = animatedAmplitudeState.value
+                        2f * dynamicGapSize.value * (1.0f + 0.1573f * amp * amp)
                     },
                     color = activeTrackColor,
                     trackColor = inactiveTrackColor,
@@ -221,14 +167,15 @@ fun WavySliderExpressive(
                 val trackEnd = size.width - edgePaddingPx
                 val trackWidth = (trackEnd - trackStart).coerceAtLeast(0f)
                 val thumbY = size.height / 2
-                val renderedProgress = renderedNormalizedProgress.floatValue
+                val renderedProgress = normalizedValueState.value
+                val interactionFraction = thumbInteractionFractionState.value
 
                 fun lerp(start: Float, stop: Float, fraction: Float): Float {
                     return start + (stop - start) * fraction
                 }
 
-                val currentWidth = lerp(thumbRadiusPx * 2f, strokeWidthPx * 1.2f, thumbInteractionFraction)
-                val currentHeight = lerp(thumbRadiusPx * 2f, thumbLineHeightPx, thumbInteractionFraction)
+                val currentWidth = lerp(thumbRadiusPx * 2f, strokeWidthPx * 1.2f, interactionFraction)
+                val currentHeight = lerp(thumbRadiusPx * 2f, thumbLineHeightPx, interactionFraction)
                 val rawThumbX = trackStart + (trackWidth * renderedProgress)
                 val minThumbCenter = (currentWidth / 2f).coerceAtMost(size.width / 2f)
                 val maxThumbCenter = (size.width - currentWidth / 2f).coerceAtLeast(minThumbCenter)

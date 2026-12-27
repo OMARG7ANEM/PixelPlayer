@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import com.pixel.player.data.model.SyncedLine
-import com.pixel.player.presentation.utils.runOnDecorativeFrames
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlinx.coroutines.delay
@@ -142,17 +141,19 @@ internal fun rememberLyricsPosition(
                 var reportedMs = sampledPosition.value
                 clock.resume()
                 clock.report(reportedMs)
-                // The highlight moves for the whole song, so it must not hold the screen at 120 fps.
-                runOnDecorativeFrames { frameNanos ->
-                    clock.advanceTo(frameNanos, speed)
-                    val latestMs = sampledPosition.value
-                    if (latestMs != reportedMs) {
-                        reportedMs = latestMs
-                        clock.report(latestMs)
+                // Run at native display refresh rate so word highlights glide smoothly at 90/120/144 Hz.
+                while (
+                    withFrameNanos { frameNanos ->
+                        clock.advanceTo(frameNanos, speed)
+                        val latestMs = sampledPosition.value
+                        if (latestMs != reportedMs) {
+                            reportedMs = latestMs
+                            clock.report(latestMs)
+                        }
+                        position.longValue = clock.positionMs
+                        true
                     }
-                    position.longValue = clock.positionMs
-                    true
-                }
+                ) Unit
             }
 
             else -> snapshotFlow { sampledPosition.value }.collectLatest { reportedMs ->

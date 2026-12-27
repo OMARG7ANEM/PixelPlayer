@@ -1561,9 +1561,17 @@ private fun ThickSlider(
     modifier: Modifier = Modifier,
     steps: Int = 0
 ) {
+    val sliderController = com.pixel.player.presentation.components.rememberSmoothSliderController(
+        value = value,
+        valueRange = valueRange,
+        steps = steps,
+        onValueChange = onValueChange
+    )
     Slider(
-        state = rememberSyncedSliderState(value = value, steps = steps, valueRange = valueRange),
-        onValueChange = onValueChange,
+        state = sliderController.state,
+        onValueChange = sliderController.onValueChange,
+        onValueChangeFinished = sliderController.onValueChangeFinished,
+        interactionSource = sliderController.interactionSource,
         modifier = modifier,
         colors = SliderDefaults.colors(
              thumbColor = MaterialTheme.colorScheme.primary,

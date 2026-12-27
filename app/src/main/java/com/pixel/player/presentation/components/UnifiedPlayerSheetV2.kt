@@ -312,7 +312,11 @@ fun UnifiedPlayerSheetV2(
     val visualOvershootScaleY = remember { Animatable(1f) }
     val initialFullPlayerOffsetY = remember(density) { with(density) { 24.dp.toPx() } }
     val sheetAnimationSpec = remember {
-        tween<Float>(durationMillis = ANIMATION_DURATION_MS, easing = FastOutSlowInEasing)
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+            visibilityThreshold = 0.0005f
+        )
     }
     val sheetMotionController = remember(playerContentExpansionFraction, sheetAnimationSpec) {
         SheetMotionController(
@@ -348,23 +352,8 @@ fun UnifiedPlayerSheetV2(
     var previousSheetState by remember { mutableStateOf(currentSheetContentState) }
     LaunchedEffect(showPlayerContentArea, currentSheetContentState) {
         val isExpanded = showPlayerContentArea && currentSheetContentState == PlayerSheetState.EXPANDED
-        val wasExpanded = previousSheetState == PlayerSheetState.EXPANDED
         previousSheetState = currentSheetContentState
-
-        val hasArrived = sheetMotionController.animateTo(isExpanded)
-        if (hasArrived && showPlayerContentArea && wasExpanded && !isExpanded) {
-            // The card lands with a small bounce. It ends by itself even if the sheet moves again.
-            scope.launch {
-                visualOvershootScaleY.snapTo(0.96f)
-                visualOvershootScaleY.animateTo(
-                    targetValue = 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessLow
-                    )
-                )
-            }
-        }
+        sheetMotionController.animateTo(isExpanded)
     }
 
     val sheetVisualState = rememberSheetVisualState(

@@ -389,16 +389,21 @@ fun ExperimentalSettingsScreen(
                                                         }
                                                     }
 
-                                                    Slider(
-                                                        state = rememberSyncedSliderState(
-                                                            value = appearThresholdPercent.toFloat(),
-                                                            steps = 99,
-                                                            valueRange = 0f..100f
-                                                        ),
+                                                    val appearSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+                                                        value = appearThresholdPercent.toFloat(),
+                                                        valueRange = 0f..100f,
+                                                        steps = 99,
+                                                        snapValue = { it.roundToInt().coerceIn(0, 100).toFloat() },
                                                         onValueChange = { appearThresholdPercent = it.roundToInt() },
                                                         onValueChangeFinished = {
                                                             settingsViewModel.setFullPlayerAppearThreshold(appearThresholdPercent)
-                                                        },
+                                                        }
+                                                    )
+                                                    Slider(
+                                                        state = appearSlider.state,
+                                                        onValueChange = appearSlider.onValueChange,
+                                                        onValueChangeFinished = appearSlider.onValueChangeFinished,
+                                                        interactionSource = appearSlider.interactionSource,
                                                         enabled = isAnyDelayEnabled,
                                                         modifier = Modifier.sliderSemantics(
                                                             name = stringResource(R.string.presentation_batch_f_exp_expand_threshold_title),
@@ -481,16 +486,21 @@ fun ExperimentalSettingsScreen(
                                                             }
                                                         }
 
-                                                        Slider(
-                                                            state = rememberSyncedSliderState(
-                                                                value = closeThresholdPercent.toFloat(),
-                                                                steps = 99,
-                                                                valueRange = 0f..100f
-                                                            ),
+                                                        val closeSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+                                                            value = closeThresholdPercent.toFloat(),
+                                                            valueRange = 0f..100f,
+                                                            steps = 99,
+                                                            snapValue = { it.roundToInt().coerceIn(0, 100).toFloat() },
                                                             onValueChange = { closeThresholdPercent = it.roundToInt() },
                                                             onValueChangeFinished = {
                                                                 settingsViewModel.setFullPlayerCloseThreshold(closeThresholdPercent)
-                                                            },
+                                                            }
+                                                        )
+                                                        Slider(
+                                                            state = closeSlider.state,
+                                                            onValueChange = closeSlider.onValueChange,
+                                                            onValueChangeFinished = closeSlider.onValueChangeFinished,
+                                                            interactionSource = closeSlider.interactionSource,
                                                             enabled = isAnyDelayEnabled,
                                                             modifier = Modifier.sliderSemantics(
                                                                 name = stringResource(R.string.presentation_batch_f_exp_close_threshold_title),

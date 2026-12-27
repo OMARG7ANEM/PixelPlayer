@@ -38,6 +38,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -523,26 +525,7 @@ class MainActivity : ComponentActivity() {
      * OEM ROMs like Xiaomi HyperOS don't throttle scrolling and sheet animations to 60 Hz.
      */
     private fun enableHighRefreshRate() {
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                window.frameRateBoostOnTouchEnabled = true
-            }
-            val currentDisplay = display ?: return
-            val activeMode = currentDisplay.mode
-            val bestMode = currentDisplay.supportedModes
-                .filter {
-                    it.physicalWidth == activeMode.physicalWidth &&
-                        it.physicalHeight == activeMode.physicalHeight
-                }
-                .maxByOrNull { it.refreshRate }
-            if (bestMode != null && bestMode.refreshRate > activeMode.refreshRate) {
-                val params = window.attributes
-                if (params.preferredDisplayModeId != bestMode.modeId) {
-                    params.preferredDisplayModeId = bestMode.modeId
-                    window.attributes = params
-                }
-            }
-        }
+        com.pixel.player.utils.HighRefreshRateHelper.apply(this)
     }
 
     /**
@@ -1248,12 +1231,14 @@ class MainActivity : ComponentActivity() {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = railVisible,
                             modifier = Modifier.align(Alignment.CenterStart),
-                            enter = expandHorizontally(
-                                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing)
-                            ) + fadeIn(animationSpec = tween(180)),
-                            exit = shrinkHorizontally(
-                                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
-                            ) + fadeOut(animationSpec = tween(140))
+                            enter = slideInHorizontally(
+                                initialOffsetX = { -it },
+                                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+                            ) + fadeIn(animationSpec = tween(160)),
+                            exit = slideOutHorizontally(
+                                targetOffsetX = { -it },
+                                animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)
+                            ) + fadeOut(animationSpec = tween(130))
                         ) {
                             val onSearchIconDoubleTap = remember(playerViewModel) {
                                 { playerViewModel.onSearchNavIconDoubleTapped() }
@@ -1626,12 +1611,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        enableHighRefreshRate()
     }
 
-    // configChanges keeps this activity alive across fold/unfold, so re-check the phone lock here.
+    // configChanges keeps this activity alive across fold/unfold and portrait/landscape rotation.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         PhoneOrientationPolicy.apply(this)
+        enableHighRefreshRate()
     }
 
 

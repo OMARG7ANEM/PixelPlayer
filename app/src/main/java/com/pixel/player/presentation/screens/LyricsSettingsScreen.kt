@@ -555,14 +555,18 @@ private fun LyricsSliderItem(
                     )
                 }
             }
-            Slider(
-                state = rememberSyncedSliderState(
-                    value = value,
-                    steps = steps,
-                    valueRange = valueRange
-                ),
+            val sliderController = com.pixel.player.presentation.components.rememberSmoothSliderController(
+                value = value,
+                valueRange = valueRange,
+                steps = steps,
                 onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
+                onValueChangeFinished = onValueChangeFinished
+            )
+            Slider(
+                state = sliderController.state,
+                onValueChange = sliderController.onValueChange,
+                onValueChangeFinished = sliderController.onValueChangeFinished,
+                interactionSource = sliderController.interactionSource,
                 modifier = Modifier.sliderSemantics(title, valueText)
             )
         }

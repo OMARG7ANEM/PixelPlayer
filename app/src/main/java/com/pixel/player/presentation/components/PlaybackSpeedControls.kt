@@ -170,19 +170,22 @@ fun PlaybackSpeedControls(
                     contentDescription = stringResource(R.string.playback_speed_decrease)
                 )
             }
-            Slider(
-                state = rememberSyncedSliderState(
-                    value = draft,
-                    // One stop per 0.05×, so TalkBack and keyboard increments move exactly one step.
-                    steps = PlaybackSpeedUtils.SLIDER_STEPS,
-                    valueRange = PlaybackSpeedUtils.MIN_SPEED..PlaybackSpeedUtils.MAX_SPEED
-                ),
-                onValueChange = { dragValue = PlaybackSpeedUtils.snapToFineStep(it) },
+            val speedSlider = rememberSmoothSliderController(
+                value = draft,
+                valueRange = PlaybackSpeedUtils.MIN_SPEED..PlaybackSpeedUtils.MAX_SPEED,
+                snapValue = { PlaybackSpeedUtils.snapToFineStep(it) },
+                onValueChange = { dragValue = it },
                 onValueChangeFinished = {
                     dragValue?.let(commit)
                     dragValue = null
-                },
-                // 54 tick dots would only add noise to the track.
+                }
+            )
+            Slider(
+                state = speedSlider.state,
+                onValueChange = speedSlider.onValueChange,
+                onValueChangeFinished = speedSlider.onValueChangeFinished,
+                interactionSource = speedSlider.interactionSource,
+                // Smooth continuous track without tick clutter.
                 track = { sliderState ->
                     SliderDefaults.Track(
                         sliderState = sliderState,

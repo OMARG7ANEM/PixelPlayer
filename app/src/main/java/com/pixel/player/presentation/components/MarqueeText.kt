@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import com.pixel.player.presentation.utils.LocalCoveredByPlayer
 import com.pixel.player.presentation.utils.UnscaledMotion
-import com.pixel.player.presentation.utils.advanceOnDecorativeFrames
+import com.pixel.player.presentation.utils.advanceOnDisplayFrames
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -333,7 +333,7 @@ private class MarqueeNode(
                 delay(restNanos / NanosPerMilli)
                 elapsedNanos += restNanos
             }
-            advanceOnDecorativeFrames { stepNanos ->
+            advanceOnDisplayFrames { stepNanos ->
                 elapsedNanos += stepNanos
                 offsetPx = timeline.offsetPxAt(elapsedNanos)
                 isMoving = timeline.restNanosAt(elapsedNanos) == 0L

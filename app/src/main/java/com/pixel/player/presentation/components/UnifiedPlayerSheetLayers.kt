@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
 import com.pixel.player.data.model.Song
 import com.pixel.player.data.preferences.FullPlayerLoadingTweaks
+import com.pixel.player.data.preferences.MiniPlayerProgressStyle
 import com.pixel.player.data.preferences.NowPlayingControlsPreferences
 import com.pixel.player.presentation.components.player.FullPlayerContent
 import com.pixel.player.presentation.components.player.PlayerCoverBackdrop
@@ -43,6 +44,7 @@ import com.pixel.player.presentation.components.scoped.FullPlayerVisualState
 import com.pixel.player.presentation.components.scoped.miniPlayerLayerOffsetXPx
 import com.pixel.player.presentation.components.scoped.miniPlayerLayerWidthPx
 import com.pixel.player.presentation.components.scoped.rememberFullPlayerRuntimePolicy
+import com.pixel.player.presentation.components.scoped.rememberSmoothProgress
 import com.pixel.player.presentation.components.scoped.sheetHorizontalPaddingPx
 import com.pixel.player.presentation.viewmodel.PlayerSheetState
 import com.pixel.player.presentation.viewmodel.PlayerViewModel
@@ -147,13 +149,21 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     derivedStateOf { playerContentExpansionFraction.value < 0.01f }
                 }
                 val latestMiniPlayerState = rememberUpdatedState(infrequentPlayerState)
+                val showMiniProgress =
+                    isMiniPlayerVisible && nowPlayingControls.miniPlayerProgressStyle != MiniPlayerProgressStyle.OFF
+                val defaultSpeed by playerViewModel.defaultPlaybackSpeed.collectAsStateWithLifecycle()
+                val songSpeed by playerViewModel.currentSongPlaybackSpeed.collectAsStateWithLifecycle()
+                val latestMiniSpeed = rememberUpdatedState(songSpeed ?: defaultSpeed)
+                val (smoothMiniProgressState, _) = rememberSmoothProgress(
+                    isPlayingProvider = { latestMiniPlayerState.value.isPlaying },
+                    currentPositionProvider = currentPositionProvider,
+                    totalDuration = infrequentPlayerState.totalDuration,
+                    isVisible = showMiniProgress,
+                    playbackSpeedProvider = { latestMiniSpeed.value }
+                )
                 // Read only while the mini player draws its progress (ring, fill or line).
-                val miniProgressFractionProvider = remember(currentPositionProvider) {
-                    {
-                        val duration = latestMiniPlayerState.value.totalDuration
-                        if (duration <= 0L) 0f
-                        else (currentPositionProvider().toFloat() / duration).coerceIn(0f, 1f)
-                    }
+                val miniProgressFractionProvider = remember(smoothMiniProgressState) {
+                    { smoothMiniProgressState.value }
                 }
                 MiniPlayerContentInternal(
                     song = currentSongNonNull,

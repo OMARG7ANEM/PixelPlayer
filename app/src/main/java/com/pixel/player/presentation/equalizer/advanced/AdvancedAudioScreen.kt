@@ -723,10 +723,17 @@ private fun ValueSlider(
                 maxLines = 1,
             )
         }
-        Slider(
-            state = rememberSyncedSliderState(value = value, valueRange = valueRange),
+        val sliderController = com.pixel.player.presentation.components.rememberSmoothSliderController(
+            value = value,
+            valueRange = valueRange,
             onValueChange = onValueChange,
             onValueChangeFinished = onValueChangeFinished,
+        )
+        Slider(
+            state = sliderController.state,
+            onValueChange = sliderController.onValueChange,
+            onValueChangeFinished = sliderController.onValueChangeFinished,
+            interactionSource = sliderController.interactionSource,
             modifier = Modifier.sliderSemantics(label, valueText),
         )
     }

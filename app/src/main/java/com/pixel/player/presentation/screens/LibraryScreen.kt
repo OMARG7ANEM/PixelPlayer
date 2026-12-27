@@ -1040,11 +1040,15 @@ fun LibraryScreen(
                                 onClick = {
                                     scope.launch {
                                         pagerState.animateScrollToPage(
-                                            targetPageForTabIndex(
+                                            page = targetPageForTabIndex(
                                                 currentPage = pagerState.currentPage,
                                                 targetTabIndex = index,
                                                 tabCount = tabTitles.size,
                                                 compactMode = isCompactNavigation
+                                            ),
+                                            animationSpec = androidx.compose.animation.core.spring(
+                                                dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
                                             )
                                         )
                                     }
@@ -1625,7 +1629,7 @@ fun LibraryScreen(
                                     .fillMaxSize()
                                     .padding(top = 8.dp),
                                 pageSpacing = 0.dp,
-                                beyondViewportPageCount = 1,
+                                beyondViewportPageCount = 2,
                                 key = { it }
                             ) { page ->
                                 val tabIndex = resolveTabIndex(
@@ -2216,11 +2220,15 @@ fun LibraryScreen(
             onTabSelected = { index ->
                 scope.launch {
                     pagerState.animateScrollToPage(
-                        targetPageForTabIndex(
+                        page = targetPageForTabIndex(
                             currentPage = pagerState.currentPage,
                             targetTabIndex = index,
                             tabCount = tabTitles.size,
                             compactMode = isCompactNavigation
+                        ),
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioNoBouncy,
+                            stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
                         )
                     )
                 }
@@ -3513,6 +3521,7 @@ fun AlbumGridItemRedesigned(
                             model = album.albumArtUriString,
                             contentDescription = stringResource(R.string.cd_album_art_for_title, album.title),
                             contentScale = ContentScale.Crop,
+                            crossfadeDurationMillis = 0,
                             targetSize = AlbumGridTargetSize,
                             modifier = Modifier
                                 .aspectRatio(3f / 2f)
@@ -3586,29 +3595,21 @@ fun ArtistListItem(
     customShape: androidx.compose.ui.graphics.Shape? = null
 ) {
     val cardShape = customShape ?: ArtistListFallbackShape
-    val selectionTransition = androidx.compose.animation.core.updateTransition(
-        targetState = isSelected,
-        label = "artistSelection"
-    )
-    val selectionScaleState = selectionTransition.animateFloat(
-        transitionSpec = { tween(durationMillis = 200) },
-        label = "artistSelectionScale"
-    ) { selected -> if (selected) 0.99f else 1f }
-    val selectionBorderWidth by selectionTransition.animateDp(
-        transitionSpec = { tween(durationMillis = 200) },
-        label = "artistSelectionBorder"
-    ) { selected -> if (selected) 2.dp else 0.dp }
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(
-                if (isSelectionMode || isSelected) {
-                    Modifier.seamlessSelectionScale { selectionScaleState.value }
-                } else {
-                    Modifier
-                }
-            )
+    val selectionModifier = if (isSelectionMode || isSelected) {
+        val selectionTransition = androidx.compose.animation.core.updateTransition(
+            targetState = isSelected,
+            label = "artistSelection"
+        )
+        val selectionScaleState = selectionTransition.animateFloat(
+            transitionSpec = { tween(durationMillis = 180) },
+            label = "artistSelectionScale"
+        ) { selected -> if (selected) 0.99f else 1f }
+        val selectionBorderWidth by selectionTransition.animateDp(
+            transitionSpec = { tween(durationMillis = 180) },
+            label = "artistSelectionBorder"
+        ) { selected -> if (selected) 2.dp else 0.dp }
+        Modifier
+            .seamlessSelectionScale { selectionScaleState.value }
             .then(
                 if (isSelected) {
                     Modifier.border(
@@ -3620,6 +3621,14 @@ fun ArtistListItem(
                     Modifier
                 }
             )
+    } else {
+        Modifier
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(selectionModifier)
             .clipCardCornersFallback(cardShape)
             .combinedClickable(
                 enabled = !isLoading,
@@ -3671,7 +3680,7 @@ fun ArtistListItem(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(ShapeCache.expressiveAvatar)
+                            .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
                     ) {
@@ -3682,7 +3691,7 @@ fun ArtistListItem(
                                 ImageRequest.Builder(context)
                                     .data(artistImageUrl)
                                     .size(144, 144)
-                                    .crossfade(true)
+                                    .crossfade(false)
                                     .build()
                             }
                             AsyncImage(

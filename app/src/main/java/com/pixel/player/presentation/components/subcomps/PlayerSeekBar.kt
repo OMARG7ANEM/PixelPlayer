@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.pixel.player.R
 import com.pixel.player.presentation.components.WavySliderExpressive
 import com.pixel.player.presentation.components.player.seekbar.rememberSeekbarScrub
+import com.pixel.player.presentation.components.scoped.rememberSmoothProgress
 import kotlin.math.roundToLong
 
 /** The seek bar of the lyrics screen. [songId] is the song [totalDuration] belongs to. */
@@ -38,18 +39,15 @@ fun PlayerSeekBar(
     onSeekPreview: ((Long?) -> Unit)? = null
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    val latestPositionProvider = rememberUpdatedState(currentPositionProvider)
-    val progressFractionState = remember(totalDuration) {
-        derivedStateOf {
-            if (totalDuration > 0L) {
-                (latestPositionProvider.value().toFloat() / totalDuration.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-        }
-    }
+    val latestIsPlaying = rememberUpdatedState(isPlaying)
+    val (smoothFractionState, _) = rememberSmoothProgress(
+        isPlayingProvider = { latestIsPlaying.value },
+        currentPositionProvider = currentPositionProvider,
+        totalDuration = totalDuration,
+        isVisible = true
+    )
     // The lyrics sheet starts with a duration of 0, so the state behind the progress is replaced.
-    val scrub = rememberSeekbarScrub(songId) { progressFractionState.value }
+    val scrub = rememberSeekbarScrub(songId) { smoothFractionState.value }
     val lastHapticStep = remember { intArrayOf(-1) }
 
     Row(

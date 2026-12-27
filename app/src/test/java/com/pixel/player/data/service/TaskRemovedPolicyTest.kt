@@ -44,4 +44,37 @@ class TaskRemovedPolicyTest {
 
         assertThat(shouldContinue).isFalse()
     }
+
+    @Test
+    fun taskRemoved_keepsServiceAliveWhilePausedWithLoadedQueueWhenBackgroundEnabled() {
+        assertThat(
+            shouldKeepServiceAliveAfterTaskRemoved(
+                hasForegroundPlaybackIntent = false,
+                hasLoadedQueue = true,
+                keepPlayingInBackground = true
+            )
+        ).isTrue()
+    }
+
+    @Test
+    fun taskRemoved_unloadsWhenQueueEmptyEvenIfBackgroundEnabled() {
+        assertThat(
+            shouldKeepServiceAliveAfterTaskRemoved(
+                hasForegroundPlaybackIntent = false,
+                hasLoadedQueue = false,
+                keepPlayingInBackground = true
+            )
+        ).isFalse()
+    }
+
+    @Test
+    fun taskRemoved_unloadsWhenPausedAndBackgroundDisabled() {
+        assertThat(
+            shouldKeepServiceAliveAfterTaskRemoved(
+                hasForegroundPlaybackIntent = false,
+                hasLoadedQueue = true,
+                keepPlayingInBackground = false
+            )
+        ).isFalse()
+    }
 }

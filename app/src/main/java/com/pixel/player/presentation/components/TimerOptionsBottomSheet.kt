@@ -525,12 +525,11 @@ private fun PlayCountRow(
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
             modifier = Modifier.padding(bottom = 8.dp)
         )
-        Slider(
-            state = rememberSyncedSliderState(
-                value = sliderPosition,
-                steps = 8,
-                valueRange = 1f..10f
-            ),
+        val playCountSlider = rememberSmoothSliderController(
+            value = sliderPosition,
+            valueRange = 1f..10f,
+            steps = 8,
+            snapValue = { it.roundToInt().coerceIn(1, 10).toFloat() },
             onValueChange = { newValue ->
                 sliderPosition = newValue
                 val rounded = newValue.roundToInt().coerceIn(1, 10)
@@ -539,12 +538,18 @@ private fun PlayCountRow(
                     performAppCompatHapticFeedback(view, appHapticsConfig, HapticFeedbackConstantsCompat.CLOCK_TICK)
                 }
             },
-            enabled = enabled,
             onValueChangeFinished = {
                 val count = sliderPosition.roundToInt().coerceIn(1, 10)
                 // One play is the resting state: counted play off.
                 if (count == 1) onCancelCountedPlay() else onPlayCounter(count)
-            },
+            }
+        )
+        Slider(
+            state = playCountSlider.state,
+            onValueChange = playCountSlider.onValueChange,
+            onValueChangeFinished = playCountSlider.onValueChangeFinished,
+            interactionSource = playCountSlider.interactionSource,
+            enabled = enabled,
             track = { sliderState ->
                 SliderDefaults.Track(
                     sliderState = sliderState,

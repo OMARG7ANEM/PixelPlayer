@@ -16,13 +16,13 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventTransitionState
 
 /** Clock of a transition whose screens have no recorded role. */
-internal const val SCREEN_TRANSITION_DURATION = 450
+internal const val SCREEN_TRANSITION_DURATION = 340
 
-/** Forward navigation: the incoming screen slides in from the right on a short clock. */
-internal const val SCREEN_OPEN_DURATION = 280
+/** Forward navigation: the incoming screen slides in from the right on a crisp clock. */
+internal const val SCREEN_OPEN_DURATION = 240
 
-/** Back commit: the expressive springs need room to settle, and a quick release must not feel clipped. */
-internal const val SCREEN_BACK_DURATION = 520
+/** Back commit: snappy expressive spring settlement without stalling rapid back navigation. */
+internal const val SCREEN_BACK_DURATION = 340
 
 /** Share of the back transition the finger can seek; the rest is always left for the commit. */
 internal const val BACK_GESTURE_SHARE = .4f

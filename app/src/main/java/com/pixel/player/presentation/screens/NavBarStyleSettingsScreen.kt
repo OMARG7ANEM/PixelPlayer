@@ -465,12 +465,17 @@ private fun NavBarRadiusSliderItem(
                     }
                 }
             }
+            val radiusSlider = com.pixel.player.presentation.components.rememberSmoothSliderController(
+                value = radius.toFloat(),
+                valueRange = MIN_NAV_BAR_CORNER_RADIUS.toFloat()..MAX_NAV_BAR_CORNER_RADIUS.toFloat(),
+                snapValue = { it.roundToInt().toFloat() },
+                onValueChange = { onRadiusChange(it.roundToInt()) }
+            )
             Slider(
-                state = rememberSyncedSliderState(
-                    value = radius.toFloat(),
-                    valueRange = MIN_NAV_BAR_CORNER_RADIUS.toFloat()..MAX_NAV_BAR_CORNER_RADIUS.toFloat()
-                ),
-                onValueChange = { onRadiusChange(it.roundToInt()) },
+                state = radiusSlider.state,
+                onValueChange = radiusSlider.onValueChange,
+                onValueChangeFinished = radiusSlider.onValueChangeFinished,
+                interactionSource = radiusSlider.interactionSource,
                 modifier = Modifier.sliderSemantics(
                     name = stringResource(R.string.presentation_batch_b_corner_radius_label),
                     value = stringResource(R.string.presentation_batch_b_corner_dp_format, radius)
