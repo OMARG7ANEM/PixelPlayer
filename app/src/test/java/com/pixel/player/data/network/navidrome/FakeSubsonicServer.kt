@@ -8,13 +8,14 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** In-process Subsonic server: an OkHttp interceptor answering per endpoint, recording requests. */
 class FakeSubsonicServer {
 
     data class Reply(val code: Int, val body: String, val headers: Map<String, String> = emptyMap())
 
-    val requests = mutableListOf<Request>()
+    val requests: MutableList<Request> = CopyOnWriteArrayList()
     private val routes = mutableMapOf<String, ArrayDeque<Reply>>()
 
     val client: OkHttpClient = OkHttpClient.Builder()
@@ -22,8 +23,10 @@ class FakeSubsonicServer {
             val request = chain.request()
             requests += request
             val endpoint = request.endpoint
-            val queue = routes[endpoint] ?: error("Unexpected request to $endpoint")
-            val reply = if (queue.size > 1) queue.removeFirst() else queue.first()
+            val reply = synchronized(routes) {
+                val queue = routes[endpoint] ?: error("Unexpected request to $endpoint")
+                if (queue.size > 1) queue.removeFirst() else queue.first()
+            }
             Response.Builder()
                 .request(request)
                 .protocol(Protocol.HTTP_1_1)
@@ -37,7 +40,9 @@ class FakeSubsonicServer {
 
     /** Queues replies for [endpoint]; the last one repeats. */
     fun on(endpoint: String, vararg replies: Reply) {
-        routes.getOrPut(endpoint) { ArrayDeque() }.addAll(replies)
+        synchronized(routes) {
+            routes.getOrPut(endpoint) { ArrayDeque() }.addAll(replies)
+        }
     }
 
     fun requestsTo(endpoint: String): List<Request> = requests.filter { it.endpoint == endpoint }

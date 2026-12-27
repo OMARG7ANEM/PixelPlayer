@@ -28,14 +28,18 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.jupiter.api.Test
@@ -319,13 +323,26 @@ class NavidromePlaylistWriteBackTest {
         serverPlaylist("p1", "navidrome_a")
         server.on("getPlaylist", playlistReply("a"))
         server.on("updatePlaylist", http(503))
+        val retryAfterFailure = CompletableDeferred<Unit>()
+        every { retryScheduler.scheduleRetry() } answers {
+            if (server.requestsTo("updatePlaylist").isNotEmpty()) {
+                retryAfterFailure.complete(Unit)
+            }
+            Unit
+        }
         val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val sending = newWriteBack(appScope)
 
-        edit("navidrome_playlist:p1", sending) { it.copy(songIds = it.songIds + "navidrome_b") }
-        // The write-back also keeps following the accounts in this scope, so wait for the retry.
-        verify(timeout = 5_000) { retryScheduler.scheduleRetry() }
-        appScope.coroutineContext.job.cancel()
+        try {
+            edit("navidrome_playlist:p1", sending) { it.copy(songIds = it.songIds + "navidrome_b") }
+            // Wait for the retry scheduled after the failed updatePlaylist request rather than an
+            // earlier scheduleRetry() from init's concurrent onAccountSignedIn pass.
+            withContext(Dispatchers.Default) {
+                withTimeout(5_000) { retryAfterFailure.await() }
+            }
+        } finally {
+            appScope.coroutineContext.job.cancelAndJoin()
+        }
 
         assertThat(server.requestsTo("updatePlaylist")).hasSize(1)
         assertThat(queued()).hasSize(1)
@@ -545,7 +562,7 @@ class NavidromePlaylistWriteBackTest {
 
     private class InMemoryStore : NavidromePlaylistWriteBackStore {
         val ops = ConcurrentHashMap<String, List<NavidromePlaylistOp>>()
-        private val readOnly = mutableMapOf<String, Set<String>>()
+        private val readOnly = ConcurrentHashMap<String, Set<String>>()
 
         override fun ops(account: String) = ops[account].orEmpty()
         override fun setOps(account: String, ops: List<NavidromePlaylistOp>) {
