@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.update
@@ -213,8 +214,8 @@ class DailyMixStateHolder @Inject constructor(
         val replacementsBefore = synchronized(dailyMixLock) { dailyMixReplacements }
         val replacedDailyIds = if (regenerate) _dailyMixSongs.value.idSet() else null
         val replacedYourIds = if (regenerate) _yourMixSongs.value.idSet() else null
-        val keepLongOut = userPreferencesRepository.keepLongTracksOutOfMixesFlow.first()
-        val longThresholdMs = userPreferencesRepository.longTrackMixThresholdMinutesFlow.first() * 60_000L
+        val keepLongOut = userPreferencesRepository.keepLongTracksOutOfMixesFlow.firstOrNull() ?: true
+        val longThresholdMs = (userPreferencesRepository.longTrackMixThresholdMinutesFlow.firstOrNull() ?: 90) * 60_000L
         val allSongs = mixPreferences.mixExclusions()
             .filter(musicRepository.getAllSongsOnce())
             .let { songs ->

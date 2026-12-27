@@ -61,6 +61,8 @@ class DailyMixStateHolderTest {
         every { preferences.dailyMixReplacedAtFlow } returns flowOf(savedReplacedAtMillis)
         every { preferences.dailyMixSongIdsFlow } returns flowOf(dailyMixIds)
         every { preferences.yourMixSongIdsFlow } returns flowOf(emptyList())
+        every { preferences.keepLongTracksOutOfMixesFlow } returns flowOf(true)
+        every { preferences.longTrackMixThresholdMinutesFlow } returns flowOf(90)
         coEvery { musicRepository.getSongsByIdsOnce(any()) } answers {
             val ids = firstArg<Collection<String>>()
             library.filter { it.id in ids }
