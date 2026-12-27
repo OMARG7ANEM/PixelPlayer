@@ -21,6 +21,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
@@ -1150,6 +1152,14 @@ class DualPlayerEngine @Inject constructor(
                 cancelNext()
             }
         }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            VideoPlaybackBridge.onTracksChanged(tracks)
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            VideoPlaybackBridge.onVideoSizeChanged(videoSize)
+        }
     }
 
     /** What every new song on the master needs, whether it moved on itself or a crossfade ended. */
@@ -1157,6 +1167,7 @@ class DualPlayerEngine @Inject constructor(
         lastMediaItemTransitionAtMs = SystemClock.elapsedRealtime()
         cancelAudioOffloadFallback()
         errorRecoveryState.onTrackChanged(mediaItem?.mediaId)
+        VideoPlaybackBridge.onTrackChanged()
         applyWakeMode()
         triggerAdjacentPreResolution()
     }
@@ -1164,9 +1175,11 @@ class DualPlayerEngine @Inject constructor(
     private fun addMasterPlayerListeners(player: ExoPlayer) {
         player.addListener(masterPlayerListener)
         player.addAnalyticsListener(masterPlayerListener)
+        VideoPlaybackBridge.attachPlayer(player)
     }
 
     private fun removeMasterPlayerListeners(player: ExoPlayer) {
+        VideoPlaybackBridge.detachPlayer(player)
         player.removeListener(masterPlayerListener)
         player.removeAnalyticsListener(masterPlayerListener)
     }
@@ -1765,17 +1778,9 @@ class DualPlayerEngine @Inject constructor(
                 return EqualizerAudioSink(sink, effects.settings, downmixSurround = !outputMode.keepsSurround)
             }
 
-            override fun buildVideoRenderers(
-                context: Context,
-                extensionRendererMode: Int,
-                mediaCodecSelector: MediaCodecSelector,
-                enableDecoderFallback: Boolean,
-                eventHandler: android.os.Handler,
-                eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
-                allowedVideoJoiningTimeMs: Long,
-                out: ArrayList<Renderer>
-            ) {
-            }
+            // Hardware MediaCodecVideoRenderer from DefaultRenderersFactory is kept enabled so
+            // local/external video files decode on GPU/VPU with zero CPU overhead; for audio-only
+            // tracks the video renderer stays STATE_DISABLED with zero power/offload impact.
 
             override fun buildTextRenderers(
                 context: Context,

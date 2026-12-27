@@ -96,6 +96,11 @@ enum class LibraryTabId(
         stableKey = "GENRES",
         labelRes = R.string.library_tab_genres,
         sortOptions = SortOption.GENRES
+    ),
+    Videos(
+        stableKey = "VIDEOS",
+        labelRes = R.string.library_tab_videos,
+        sortOptions = listOf(SortOption.SongDateAdded, SortOption.SongTitleAZ)
     );
 
     companion object {

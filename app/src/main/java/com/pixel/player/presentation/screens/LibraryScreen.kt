@@ -321,7 +321,7 @@ private const val ENABLE_FOLDERS_STORAGE_FILTER = false
 private fun LibraryTabId.hasStorageFilterButton(): Boolean = when (this) {
     LibraryTabId.SONGS, LibraryTabId.ALBUMS, LibraryTabId.ARTISTS, LibraryTabId.LIKED -> true
     LibraryTabId.FOLDERS -> ENABLE_FOLDERS_STORAGE_FILTER
-    LibraryTabId.PLAYLISTS, LibraryTabId.GENRES -> false
+    LibraryTabId.PLAYLISTS, LibraryTabId.GENRES, LibraryTabId.VIDEOS -> false
 }
 
 private const val FOLDER_NAVIGATION_ROOT_KEY = "__folder_root__"
@@ -796,6 +796,7 @@ fun LibraryScreen(
         LibraryTabId.FOLDERS -> isSelectionMode
         LibraryTabId.ARTISTS -> isArtistSelectionMode
         LibraryTabId.GENRES -> isGenreSelectionMode
+        LibraryTabId.VIDEOS -> false
     }
     // "Select all" loads the whole list first. Leaving the selection or the tab meanwhile drops it.
     var selectAllJob by remember { mutableStateOf<Job?>(null) }
@@ -847,6 +848,8 @@ fun LibraryScreen(
                         selectedGenres = persistentListOf()
                         showGenreMultiSelectionSheet = false
                     }
+
+                    LibraryTabId.VIDEOS -> Unit
 
                 }
             }
@@ -1265,6 +1268,7 @@ fun LibraryScreen(
                             LibraryTabId.LIKED -> playerUiState.currentFavoriteSortOption
                             LibraryTabId.FOLDERS -> playerUiState.currentFolderSortOption
                             LibraryTabId.GENRES -> currentGenreSortOption
+                            LibraryTabId.VIDEOS -> null
                         }
 
                         val locateAction = when (visibleCurrentTabId) {
@@ -1291,6 +1295,7 @@ fun LibraryScreen(
                                     LibraryTabId.LIKED -> playerViewModel.sortFavoriteSongs(option)
                                     LibraryTabId.FOLDERS -> playerViewModel.sortFolders(option)
                                     LibraryTabId.GENRES -> playerViewModel.sortGenres(option)
+                                    LibraryTabId.VIDEOS -> Unit
                                 }
                             }
                         }
@@ -1435,13 +1440,14 @@ fun LibraryScreen(
                                         }
                                     },
                                     iconRotation = { iconRotation.value },
-                                    showSortButton = sanitizedSortOptions.isNotEmpty(),
+                                    showSortButton = sanitizedSortOptions.isNotEmpty() && visibleCurrentTabId != LibraryTabId.VIDEOS,
                                     showLocateButton = showLocateButton,
                                     onSortClick = { playerViewModel.showSortingSheet() },
                                     onLocateClick = { locateAction?.invoke() },
                                     isPlaylistTab = visibleCurrentTabId == LibraryTabId.PLAYLISTS,
-                                    // The Playlists FAB menu creates and imports playlists.
-                                    showMainActionButton = visibleCurrentTabId != LibraryTabId.PLAYLISTS,
+                                    // The Playlists FAB menu creates and imports playlists; Videos has its own header bar.
+                                    showMainActionButton = visibleCurrentTabId != LibraryTabId.PLAYLISTS &&
+                                        visibleCurrentTabId != LibraryTabId.VIDEOS,
                                     isFoldersTab = visibleCurrentTabId == LibraryTabId.FOLDERS && (!playerUiState.isFoldersPlaylistView || playerUiState.currentFolder != null),
                                     currentFolder = playerUiState.currentFolder,
                                     folderRootPath = playerUiState.folderSourceRootPath.ifBlank {
@@ -1968,6 +1974,13 @@ fun LibraryScreen(
                                                 onGenreLongPress = onGenreLongPress,
                                                 onGenreSelectionToggle = toggleGenreSelection,
                                                 getSelectionIndex = getGenreSelectionIndex
+                                            )
+                                        }
+
+                                        LibraryTabId.VIDEOS -> {
+                                            LibraryVideosTab(
+                                                playerViewModel = playerViewModel,
+                                                bottomBarHeight = bottomBarHeightDp
                                             )
                                         }
 
@@ -2905,6 +2918,7 @@ private fun LibraryTabId.iconRes(): Int = when (this) {
     LibraryTabId.FOLDERS -> R.drawable.rounded_folder_24
     LibraryTabId.LIKED -> R.drawable.round_favorite_24
     LibraryTabId.GENRES -> R.drawable.rounded_category_24
+    LibraryTabId.VIDEOS -> R.drawable.alt_video
 }
 
 @Composable

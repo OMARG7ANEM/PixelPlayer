@@ -37,8 +37,8 @@ class LibraryTabIdTest {
 
         val order = decodeLibraryTabOrder(Json.encodeToString(legacyKeys))
 
-        assertEquals(legacyKeys, order.dropLast(1).map { it.stableKey })
-        assertEquals(LibraryTabId.Genres, order.last())
+        assertEquals(legacyKeys, order.dropLast(2).map { it.stableKey })
+        assertEquals(listOf(LibraryTabId.Genres, LibraryTabId.Videos), order.takeLast(2))
     }
 
     @Test

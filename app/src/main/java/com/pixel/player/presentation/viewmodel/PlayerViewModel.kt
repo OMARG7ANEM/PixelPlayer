@@ -1413,8 +1413,9 @@ class PlayerViewModel @Inject constructor(
             if (orderJson != null) {
                 try {
                     // An empty saved order (hand-edited or restored) would leave the library without pages.
-                    Json.decodeFromString<List<String>>(orderJson).toImmutableList()
-                        .ifEmpty { defaultLibraryTabs }
+                    val saved = Json.decodeFromString<List<String>>(orderJson)
+                    val merged = LinkedHashSet<String>(saved).apply { addAll(defaultLibraryTabs) }
+                    merged.toImmutableList().ifEmpty { defaultLibraryTabs }
                 } catch (e: Exception) {
                     defaultLibraryTabs
                 }
@@ -1444,6 +1445,7 @@ class PlayerViewModel @Inject constructor(
                     LibraryTabId.FOLDERS -> SortOption.FOLDERS
                     LibraryTabId.LIKED -> SortOption.LIKED
                     LibraryTabId.GENRES -> SortOption.GENRES
+                    LibraryTabId.VIDEOS -> emptyList()
                 }
             } finally {
                 Trace.endSection()
@@ -1466,6 +1468,20 @@ class PlayerViewModel @Inject constructor(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = 1.0f
+        )
+
+    val skipBackSeconds: StateFlow<Int> = userPreferencesRepository.skipBackSecondsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 15
+        )
+
+    val skipForwardSeconds: StateFlow<Int> = userPreferencesRepository.skipForwardSecondsFlow
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = 30
         )
 
     val isSyncingStateFlow: StateFlow<Boolean> = syncManager.isSyncing

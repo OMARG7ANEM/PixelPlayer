@@ -146,6 +146,7 @@ import com.pixel.player.data.model.SongAction
 import com.pixel.player.data.model.SongSource
 import com.pixel.player.data.model.actionsIn
 import com.pixel.player.data.radio.RadioStationMedia
+import com.pixel.player.data.service.player.VideoPlaybackBridge
 import com.pixel.player.presentation.radio.RadioLiveProgressSection
 import com.pixel.player.data.preferences.AlbumArtQuality
 import com.pixel.player.data.preferences.CarouselStyle
@@ -310,6 +311,16 @@ fun FullPlayerContent(
     var showAudioInfoSheet by rememberSaveable { mutableStateOf(false) }
     var showTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showStandbyVisualizer by rememberSaveable { mutableStateOf(false) }
+    var showFullscreenVideo by rememberSaveable { mutableStateOf(false) }
+    val hasActiveVideo by VideoPlaybackBridge.hasVideo.collectAsStateWithLifecycle()
+    val videoAspectRatio by VideoPlaybackBridge.videoAspectRatio.collectAsStateWithLifecycle()
+    val videoResolutionLabel by VideoPlaybackBridge.videoResolutionLabel.collectAsStateWithLifecycle()
+    val isCurrentVideo = hasActiveVideo ||
+        song.mimeType?.startsWith("video/", ignoreCase = true) == true ||
+        song.id.startsWith("video:")
+    val skipBackSeconds by playerViewModel.skipBackSeconds.collectAsStateWithLifecycle()
+    val skipForwardSeconds by playerViewModel.skipForwardSeconds.collectAsStateWithLifecycle()
+    val activePlaybackSpeed by playerViewModel.defaultPlaybackSpeed.collectAsStateWithLifecycle()
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
@@ -658,42 +669,65 @@ fun FullPlayerContent(
     }
 
     val albumCoverSection: AlbumCoverSection = { modifier, room ->
-        FullPlayerAlbumCoverSection(
-            gate = sectionGates.cover,
-            room = room,
-            song = song,
-            currentPlaybackQueue = currentPlaybackQueue,
-            currentMediaItemIndex = currentQueueIndex ?: currentMediaItemIndex,
-            carouselStyle = carouselStyle,
-            loadingTweaks = loadingTweaks,
-            isSheetDragGestureActive = isSheetDragGestureActive,
-            expansionFractionProvider = expansionFractionProvider,
-            currentSheetState = currentSheetState,
-            isPlayingProvider = isPlayingProvider,
-            playWhenReadyProvider = playWhenReadyProvider,
-            placeholderColor = placeholderColor,
-            placeholderOnColor = placeholderOnColor,
-            albumArtQuality = albumArtQuality,
-            fitCarouselToHeight = isCompactLandscape,
-            // Above the controls the cover only gets the height they leave, so it may use all of it.
-            coverHeightFraction = if (isFoldableTwoPane || isCompactLandscape) COVER_HEIGHT_FRACTION else 1f,
-            requestedScrollIndex = pendingCarouselIndex,
-            onSongSelected = onAlbumSongSelected,
-            onAlbumClick = { albumSong ->
-                playerViewModel.triggerAlbumNavigationFromPlayer(albumSong.albumId, albumSong.id)
-            },
-            onCoverSeek = if (nowPlayingControls.coverDoubleTapSeek && !RadioStationMedia.isStation(song.id)) {
-                { forward ->
-                    val duration = totalDurationProvider().coerceAtLeast(0L)
-                    val delta = if (forward) COVER_SEEK_STEP_MS else -COVER_SEEK_STEP_MS
-                    val target = (currentPositionProvider() + delta).coerceIn(0L, duration)
+        if (isCurrentVideo) {
+            val density = LocalDensity.current
+            val videoHeight = room?.heightPx?.invoke()
+                ?.takeIf { it > 0f }
+                ?.let { with(density) { it.toDp() } }
+                ?: if (isCompactLandscape) 220.dp else 280.dp
+            EmbeddedPlayerVideoCard(
+                aspectRatio = videoAspectRatio,
+                resolutionLabel = videoResolutionLabel,
+                isAttached = currentSheetState == PlayerSheetState.EXPANDED && !showFullscreenVideo,
+                maxHeight = videoHeight,
+                skipBackSeconds = skipBackSeconds,
+                skipForwardSeconds = skipForwardSeconds,
+                onSkipByMs = { deltaMs ->
+                    val target = (currentPositionProvider() + deltaMs)
+                        .coerceIn(0L, totalDurationProvider().coerceAtLeast(0L))
                     onSeek(target)
-                }
-            } else {
-                null
-            },
-            modifier = modifier
-        )
+                },
+                onOpenFullscreen = { showFullscreenVideo = true },
+                modifier = modifier
+            )
+        } else {
+            FullPlayerAlbumCoverSection(
+                gate = sectionGates.cover,
+                room = room,
+                song = song,
+                currentPlaybackQueue = currentPlaybackQueue,
+                currentMediaItemIndex = currentQueueIndex ?: currentMediaItemIndex,
+                carouselStyle = carouselStyle,
+                loadingTweaks = loadingTweaks,
+                isSheetDragGestureActive = isSheetDragGestureActive,
+                expansionFractionProvider = expansionFractionProvider,
+                currentSheetState = currentSheetState,
+                isPlayingProvider = isPlayingProvider,
+                playWhenReadyProvider = playWhenReadyProvider,
+                placeholderColor = placeholderColor,
+                placeholderOnColor = placeholderOnColor,
+                albumArtQuality = albumArtQuality,
+                fitCarouselToHeight = isCompactLandscape,
+                // Above the controls the cover only gets the height they leave, so it may use all of it.
+                coverHeightFraction = if (isFoldableTwoPane || isCompactLandscape) COVER_HEIGHT_FRACTION else 1f,
+                requestedScrollIndex = pendingCarouselIndex,
+                onSongSelected = onAlbumSongSelected,
+                onAlbumClick = { albumSong ->
+                    playerViewModel.triggerAlbumNavigationFromPlayer(albumSong.albumId, albumSong.id)
+                },
+                onCoverSeek = if (nowPlayingControls.coverDoubleTapSeek && !RadioStationMedia.isStation(song.id)) {
+                    { forward ->
+                        val duration = totalDurationProvider().coerceAtLeast(0L)
+                        val delta = if (forward) COVER_SEEK_STEP_MS else -COVER_SEEK_STEP_MS
+                        val target = (currentPositionProvider() + delta).coerceIn(0L, duration)
+                        onSeek(target)
+                    }
+                } else {
+                    null
+                },
+                modifier = modifier
+            )
+        }
     }
 
     val defaultPlaybackSpeed by playerViewModel.defaultPlaybackSpeed.collectAsStateWithLifecycle()
@@ -1207,6 +1241,31 @@ fun FullPlayerContent(
             onPrevious = onPrevious,
             onNext = onNext,
             onDismiss = { showStandbyVisualizer = false },
+        )
+    }
+
+    if (showFullscreenVideo) {
+        FullscreenVideoDialog(
+            song = song,
+            aspectRatio = videoAspectRatio,
+            resolutionLabel = videoResolutionLabel,
+            isPlayingProvider = isPlayingProvider,
+            currentPositionProvider = currentPositionProvider,
+            totalDuration = totalDurationProvider(),
+            playbackSpeed = activePlaybackSpeed,
+            skipBackSeconds = skipBackSeconds,
+            skipForwardSeconds = skipForwardSeconds,
+            onPlayPause = onPlayPause,
+            onPrevious = onPrevious,
+            onNext = onNext,
+            onSeekTo = onSeek,
+            onCyclePlaybackSpeed = {
+                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                val nextIdx = (speeds.indexOfFirst { abs(it - activePlaybackSpeed) < 0.05f } + 1) % speeds.size
+                playerViewModel.setPlaybackSpeed(speeds[nextIdx])
+            },
+            onOpenAudioOutput = { showAudioOutputSheet = true },
+            onDismiss = { showFullscreenVideo = false },
         )
     }
 

@@ -117,6 +117,12 @@ private fun libraryEmptySpec(
             titleRes = R.string.lib_empty_genres_title,
             subtitleRes = R.string.lib_empty_genres_subtitle
         )
+
+        LibraryTabId.VIDEOS -> LibraryEmptySpec(
+            iconRes = R.drawable.alt_video,
+            titleRes = R.string.lib_empty_videos_title,
+            subtitleRes = R.string.lib_empty_videos_subtitle
+        )
     }
 }
 
@@ -135,7 +141,7 @@ internal fun LibraryExpressiveEmptyState(
     val spec = remember(tabId, storageFilter) { libraryEmptySpec(tabId, storageFilter) }
     // Folders always list local storage, so a scan helps whatever the filter says.
     val offersRescan = when (tabId) {
-        LibraryTabId.LIKED, LibraryTabId.PLAYLISTS -> false
+        LibraryTabId.LIKED, LibraryTabId.PLAYLISTS, LibraryTabId.VIDEOS -> false
         LibraryTabId.FOLDERS -> true
         else -> storageFilter == StorageFilter.ALL
     }

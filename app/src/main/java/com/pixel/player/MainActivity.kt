@@ -662,7 +662,8 @@ class MainActivity : ComponentActivity() {
                 clearExternalIntentPayload(intent)
             }
 
-            intent.action == android.content.Intent.ACTION_SEND && intent.type?.startsWith("audio/") == true -> {
+            intent.action == android.content.Intent.ACTION_SEND &&
+                (intent.type?.startsWith("audio/") == true || intent.type?.startsWith("video/") == true) -> {
                 resolveStreamUri(intent)?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
                     playerViewModel.playExternalUri(uri)
