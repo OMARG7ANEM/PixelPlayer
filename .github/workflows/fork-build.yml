@@ -51,7 +51,11 @@ jobs:
           BASE_MAJOR_MINOR="$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2 | awk -F. '{print $1"."$2}')"
           BASE_CODE="$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)"
           SHORT_SHA="$(git rev-parse --short HEAD)"
-          RUN_NUM="${GITHUB_RUN_NUMBER}"
+          if [ "${GITHUB_REPOSITORY}" = "OMARG7ANEM/PixelPlayer-Custom" ]; then
+            RUN_NUM=$((GITHUB_RUN_NUMBER + 17))
+          else
+            RUN_NUM="${GITHUB_RUN_NUMBER}"
+          fi
           VERSION_NAME="${BASE_MAJOR_MINOR}.${RUN_NUM}"
           VERSION_CODE=$((BASE_CODE - 100000 + RUN_NUM))
           echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
