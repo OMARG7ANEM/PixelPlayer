@@ -314,6 +314,7 @@ fun FullPlayerContent(
     var showTimerSheet by rememberSaveable { mutableStateOf(false) }
     var showStandbyVisualizer by rememberSaveable { mutableStateOf(false) }
     var showFullscreenVideo by rememberSaveable { mutableStateOf(false) }
+    var lastAutoFullscreenVideoId by rememberSaveable { mutableStateOf<String?>(null) }
     val hasActiveVideo by VideoPlaybackBridge.hasVideo.collectAsStateWithLifecycle()
     val videoAspectRatio by VideoPlaybackBridge.videoAspectRatio.collectAsStateWithLifecycle()
     val videoResolutionLabel by VideoPlaybackBridge.videoResolutionLabel.collectAsStateWithLifecycle()
@@ -322,7 +323,18 @@ fun FullPlayerContent(
         song.id.startsWith("video:")
     val skipBackSeconds by playerViewModel.skipBackSeconds.collectAsStateWithLifecycle()
     val skipForwardSeconds by playerViewModel.skipForwardSeconds.collectAsStateWithLifecycle()
-    val activePlaybackSpeed by playerViewModel.defaultPlaybackSpeed.collectAsStateWithLifecycle()
+
+    // Videos default straight into Fullscreen Mode when first opened while the player is expanded.
+    // Exiting fullscreen keeps the user on the embedded player card until they switch videos or tap Fullscreen.
+    LaunchedEffect(song.id, isCurrentVideo, currentSheetState) {
+        if (!isCurrentVideo) {
+            lastAutoFullscreenVideoId = null
+            showFullscreenVideo = false
+        } else if (currentSheetState == PlayerSheetState.EXPANDED && lastAutoFullscreenVideoId != song.id) {
+            lastAutoFullscreenVideoId = song.id
+            showFullscreenVideo = true
+        }
+    }
     
     val lyricsSearchUiState by playerViewModel.lyricsSearchUiState.collectAsStateWithLifecycle()
 
@@ -447,6 +459,7 @@ fun FullPlayerContent(
 
     val isFoldableTwoPane = isMediumOrExpandedWidth && !isCompactHeight && canFitTwoPanes
     val isCompactLandscape = isLandscape && isCompactHeight
+    val isPhoneDevice = !isMediumOrExpandedWidth || isCompactHeight
     // Too short for a cover above the controls, such as half of a phone's screen.
     val isTooShortForCover = !isFoldableTwoPane && !isCompactLandscape &&
         LocalWindowInfo.current.containerDpSize.height < 400.dp + 80.dp * LocalDensity.current.fontScale
@@ -792,7 +805,9 @@ fun FullPlayerContent(
             onTimerClick = { showTimerSheet = true },
             isTimerActive = isTimerActive || isEndOfTrackTimerActive,
             onEqualizerClick = onEqualizerClick,
-            isLiveStation = RadioStationMedia.isStation(song.id)
+            isLiveStation = RadioStationMedia.isStation(song.id),
+            isPhoneDevice = isPhoneDevice,
+            isCompactLandscape = isCompactLandscape
         )
     }
 
@@ -1247,6 +1262,7 @@ fun FullPlayerContent(
     }
 
     if (showFullscreenVideo) {
+        val effectivePlaybackSpeed = songPlaybackSpeed ?: defaultPlaybackSpeed
         FullscreenVideoDialog(
             song = song,
             aspectRatio = videoAspectRatio,
@@ -1254,19 +1270,23 @@ fun FullPlayerContent(
             isPlayingProvider = isPlayingProvider,
             currentPositionProvider = currentPositionProvider,
             totalDuration = totalDurationProvider(),
-            playbackSpeed = activePlaybackSpeed,
+            playbackSpeed = effectivePlaybackSpeed,
+            currentSongSpeedOnly = songPlaybackSpeed != null,
             skipBackSeconds = skipBackSeconds,
             skipForwardSeconds = skipForwardSeconds,
             onPlayPause = onPlayPause,
             onPrevious = onPrevious,
             onNext = onNext,
             onSeekTo = onSeek,
-            onCyclePlaybackSpeed = {
-                val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-                val nextIdx = (speeds.indexOfFirst { abs(it - activePlaybackSpeed) < 0.05f } + 1) % speeds.size
-                playerViewModel.setPlaybackSpeed(speeds[nextIdx])
+            onSpeedChange = playerViewModel::setPlaybackSpeed,
+            onCurrentSongSpeedOnlyChange = { enabled ->
+                playerViewModel.setPlaybackSpeedCurrentSongOnly(enabled, effectivePlaybackSpeed)
             },
             onOpenAudioOutput = { showAudioOutputSheet = true },
+            onEnterBackgroundAudio = {
+                showFullscreenVideo = false
+                onCollapse()
+            },
             onDismiss = { showFullscreenVideo = false },
         )
     }
@@ -1511,10 +1531,37 @@ private fun FullPlayerControlsSection(
     onTimerClick: () -> Unit,
     isTimerActive: Boolean,
     onEqualizerClick: () -> Unit,
-    isLiveStation: Boolean
+    isLiveStation: Boolean,
+    isPhoneDevice: Boolean = false,
+    isCompactLandscape: Boolean = false
 ) {
     val pressAnimationSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
     val shouldDelay = loadingTweaks.delayAll || loadingTweaks.delayControls
+    val transportHeight = when {
+        isCompactLandscape -> 60.dp
+        isPhoneDevice -> 70.dp
+        else -> 80.dp
+    }
+    val toolbarHeight = when {
+        isCompactLandscape -> 44.dp
+        isPhoneDevice -> 48.dp
+        else -> 52.dp
+    }
+    val controlsGap = when {
+        isCompactLandscape -> 8.dp
+        isPhoneDevice -> 10.dp
+        else -> 14.dp
+    }
+    val controlsBoundsHeight = when {
+        isCompactLandscape -> 134.dp
+        isPhoneDevice -> 160.dp
+        else -> 182.dp
+    }
+    val transportVerticalPadding = when {
+        isCompactLandscape -> 4.dp
+        isPhoneDevice -> 6.dp
+        else -> 8.dp
+    }
 
     DelayedContent(
         gate = gate,
@@ -1523,14 +1570,14 @@ private fun FullPlayerControlsSection(
         applyPlaceholderDelayOnClose = loadingTweaks.applyPlaceholdersOnClose,
         switchOnDragRelease = loadingTweaks.switchOnDragRelease,
         isSheetDragGestureActive = isSheetDragGestureActive,
-        sharedBoundsModifier = Modifier.fillMaxWidth().height(182.dp),
+        sharedBoundsModifier = Modifier.fillMaxWidth().height(controlsBoundsHeight),
         expansionFractionProvider = expansionFractionProvider,
         isExpandedOverride = currentSheetState == PlayerSheetState.EXPANDED,
         delayAppearThreshold = loadingTweaks.contentAppearThresholdPercent / 100f,
         delayCloseThreshold = 1f - (loadingTweaks.contentCloseThresholdPercent / 100f),
         placeholder = {
             if (loadingTweaks.transparentPlaceholders) {
-                Box(Modifier.fillMaxWidth().height(182.dp))
+                Box(Modifier.fillMaxWidth().height(controlsBoundsHeight))
             } else {
                 ControlsPlaceholder(placeholderColor, placeholderOnColor)
             }
@@ -1541,12 +1588,12 @@ private fun FullPlayerControlsSection(
         ) {
             AnimatedPlaybackControls(
                 modifier = Modifier
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = if (isCompactLandscape) 8.dp else 12.dp, vertical = transportVerticalPadding),
                 isPlayingProvider = showPauseButtonProvider,
                 onPrevious = onPrevious,
                 onPlayPause = onPlayPause,
                 onNext = onNext,
-                height = 80.dp,
+                height = transportHeight,
                 pressAnimationSpec = pressAnimationSpec,
                 releaseDelay = 220L,
                 playPauseShapeStyle = playPauseShapeStyle,
@@ -1561,7 +1608,7 @@ private fun FullPlayerControlsSection(
                 tintNextIcon = transportSkipColors.content
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(controlsGap))
 
             val scheme = LocalMaterialTheme.current
             val colors = remember(scheme) { PlayerToolbarColors(scheme) }
@@ -1648,10 +1695,11 @@ private fun FullPlayerControlsSection(
                 menuActions = menuButtons.map { toolbarAction(it) }.toImmutableList(),
                 containerColor = colors.container,
                 contentColor = colors.content,
+                toolbarHeight = toolbarHeight,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 4.dp)
-                    .padding(bottom = 6.dp)
+                    .padding(bottom = if (isCompactLandscape) 4.dp else 6.dp)
             )
         }
     }

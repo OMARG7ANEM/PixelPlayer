@@ -14,11 +14,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -35,13 +33,19 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ViewModule
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -56,6 +60,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +95,14 @@ internal data class DeviceVideoItem(
     val folderName: String,
     val resolutionLabel: String?,
 )
+
+private enum class VideoViewMode { GRID, COMPACT_GRID, LIST }
+
+private enum class VideoSortMode(val labelRes: Int) {
+    NEWEST(R.string.videos_sort_newest),
+    TITLE(R.string.videos_sort_title),
+    DURATION(R.string.videos_sort_duration),
+}
 
 private object VideoThumbnailCache {
     private const val MAX_BYTES = 6 * 1024 * 1024
@@ -243,6 +256,10 @@ internal fun LibraryVideosTab(
     var isLoading by remember { mutableStateOf(false) }
     var refreshNonce by remember { mutableIntStateOf(0) }
 
+    var viewMode by rememberSaveable { mutableStateOf(VideoViewMode.GRID) }
+    var sortMode by rememberSaveable { mutableStateOf(VideoSortMode.NEWEST) }
+    var showSortMenu by remember { mutableStateOf(false) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -272,6 +289,14 @@ internal fun LibraryVideosTab(
         isLoading = true
         videos = queryDeviceVideos(context)
         isLoading = false
+    }
+
+    val sortedVideos = remember(videos, sortMode) {
+        when (sortMode) {
+            VideoSortMode.NEWEST -> videos
+            VideoSortMode.TITLE -> videos.sortedBy { it.song.title.lowercase() }
+            VideoSortMode.DURATION -> videos.sortedByDescending { it.song.duration }
+        }
     }
 
     val videosQueueName = stringResource(R.string.library_tab_videos)
@@ -367,7 +392,7 @@ internal fun LibraryVideosTab(
         onRefresh = { refreshNonce++ },
         modifier = Modifier.fillMaxSize()
     ) {
-        if (!isLoading && videos.isEmpty()) {
+        if (!isLoading && sortedVideos.isEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -409,61 +434,139 @@ internal fun LibraryVideosTab(
                 }
             }
         } else {
-            val allVideoSongs = remember(videos) { videos.map { it.song } }
+            val allVideoSongs = remember(sortedVideos) { sortedVideos.map { it.song } }
+            val gridColumns = when (viewMode) {
+                VideoViewMode.GRID -> GridCells.Adaptive(minSize = 230.dp)
+                VideoViewMode.COMPACT_GRID -> GridCells.Adaptive(minSize = 152.dp)
+                VideoViewMode.LIST -> GridCells.Fixed(1)
+            }
+            val itemSpacing = when (viewMode) {
+                VideoViewMode.GRID -> 12.dp
+                VideoViewMode.COMPACT_GRID -> 10.dp
+                VideoViewMode.LIST -> 8.dp
+            }
+
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 230.dp),
+                columns = gridColumns,
                 contentPadding = screenContentPadding(
                     start = 16.dp,
                     end = 16.dp,
                     top = 8.dp,
                     bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap
                 ),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing),
+                verticalArrangement = Arrangement.spacedBy(itemSpacing),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "videos_header_bar") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 2.dp),
+                            .padding(bottom = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = stringResource(R.string.videos_count_label, videos.size),
+                            text = stringResource(R.string.videos_count_label, sortedVideos.size),
                             style = MaterialTheme.typography.labelLarge,
                             fontFamily = RoundedSans,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Sort selector pill + dropdown
+                            Box {
+                                Surface(
+                                    onClick = { showSortMenu = true },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = stringResource(sortMode.labelRes),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontFamily = RoundedSans,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false }
+                                ) {
+                                    VideoSortMode.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = stringResource(option.labelRes),
+                                                    fontFamily = RoundedSans
+                                                )
+                                            },
+                                            trailingIcon = if (option == sortMode) {
+                                                { Icon(Icons.Rounded.Check, contentDescription = null) }
+                                            } else {
+                                                null
+                                            },
+                                            onClick = {
+                                                sortMode = option
+                                                showSortMenu = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            // View mode cycle button (Grid -> Compact Grid -> List)
                             Surface(
-                                onClick = { refreshNonce++ },
+                                onClick = {
+                                    val all = VideoViewMode.entries
+                                    viewMode = all[(all.indexOf(viewMode) + 1) % all.size]
+                                },
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = stringResource(R.string.connect_device_refresh_cd),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    imageVector = when (viewMode) {
+                                        VideoViewMode.GRID -> Icons.Rounded.GridView
+                                        VideoViewMode.COMPACT_GRID -> Icons.Rounded.ViewModule
+                                        VideoViewMode.LIST -> Icons.AutoMirrored.Rounded.ViewList
+                                    },
+                                    contentDescription = stringResource(R.string.videos_view_mode_cd),
+                                    tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier
                                         .padding(8.dp)
                                         .size(18.dp)
                                 )
                             }
+
+                            // Open any video file via system document picker
                             Surface(
                                 onClick = { openVideoPicker.launch(arrayOf("video/*")) },
                                 shape = CircleShape,
                                 color = MaterialTheme.colorScheme.secondaryContainer
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.FolderOpen,
-                                        contentDescription = null,
+                                        contentDescription = stringResource(R.string.videos_open_file),
                                         tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -480,18 +583,39 @@ internal fun LibraryVideosTab(
                     }
                 }
 
-                items(items = videos, key = { it.mediaStoreId }) { item ->
-                    VideoLibraryCard(
-                        item = item,
-                        isPlayingCurrent = item.song.id == currentSongId,
-                        onClick = {
-                            playerViewModel.showAndPlaySong(
-                                song = item.song,
-                                contextSongs = allVideoSongs,
-                                queueName = videosQueueName
+                items(items = sortedVideos, key = { it.mediaStoreId }) { item ->
+                    val onPlayVideo = {
+                        playerViewModel.showAndPlaySong(
+                            song = item.song,
+                            contextSongs = allVideoSongs,
+                            queueName = videosQueueName
+                        )
+                    }
+                    when (viewMode) {
+                        VideoViewMode.LIST -> {
+                            VideoListRow(
+                                item = item,
+                                isPlayingCurrent = item.song.id == currentSongId,
+                                onClick = onPlayVideo
                             )
                         }
-                    )
+                        VideoViewMode.COMPACT_GRID -> {
+                            VideoLibraryCard(
+                                item = item,
+                                isPlayingCurrent = item.song.id == currentSongId,
+                                compact = true,
+                                onClick = onPlayVideo
+                            )
+                        }
+                        VideoViewMode.GRID -> {
+                            VideoLibraryCard(
+                                item = item,
+                                isPlayingCurrent = item.song.id == currentSongId,
+                                compact = false,
+                                onClick = onPlayVideo
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -502,6 +626,7 @@ internal fun LibraryVideosTab(
 private fun VideoLibraryCard(
     item: DeviceVideoItem,
     isPlayingCurrent: Boolean,
+    compact: Boolean,
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -509,9 +634,11 @@ private fun VideoLibraryCard(
         value = VideoThumbnailCache.load(context, item.mediaStoreId)
     }
 
+    val cardRadius = if (compact) 18.dp else 22.dp
+
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(cardRadius),
         colors = CardDefaults.cardColors(
             containerColor = if (isPlayingCurrent) {
                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
@@ -531,7 +658,7 @@ private fun VideoLibraryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .clip(RoundedCornerShape(topStart = cardRadius, topEnd = cardRadius))
                     .background(MaterialTheme.colorScheme.surfaceContainerLowest),
                 contentAlignment = Alignment.Center
             ) {
@@ -548,7 +675,7 @@ private fun VideoLibraryCard(
                         imageVector = Icons.Rounded.VideoLibrary,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(if (compact) 28.dp else 36.dp)
                     )
                 }
 
@@ -556,7 +683,7 @@ private fun VideoLibraryCard(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(if (compact) 34.dp else 44.dp)
                         .align(Alignment.BottomCenter)
                         .background(
                             Brush.verticalGradient(
@@ -568,7 +695,7 @@ private fun VideoLibraryCard(
                 // Center subtle play badge
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(if (compact) 32.dp else 40.dp)
                         .clip(CircleShape)
                         .background(
                             if (isPlayingCurrent) MaterialTheme.colorScheme.primary
@@ -580,18 +707,18 @@ private fun VideoLibraryCard(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = null,
                         tint = if (isPlayingCurrent) MaterialTheme.colorScheme.onPrimary else Color.White,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(if (compact) 19.dp else 24.dp)
                     )
                 }
 
                 // Resolution badge (top-end)
                 item.resolutionLabel?.let { res ->
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(7.dp),
                         color = Color.Black.copy(alpha = 0.66f),
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(8.dp)
+                            .padding(if (compact) 6.dp else 8.dp)
                     ) {
                         Text(
                             text = res,
@@ -599,18 +726,18 @@ private fun VideoLibraryCard(
                             fontFamily = RoundedSans,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
 
                 // Duration badge (bottom-end)
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(7.dp),
                     color = Color.Black.copy(alpha = 0.72f),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(8.dp)
+                        .padding(if (compact) 6.dp else 8.dp)
                 ) {
                     Text(
                         text = formatDuration(item.song.duration),
@@ -618,7 +745,7 @@ private fun VideoLibraryCard(
                         fontFamily = RoundedSans,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -626,12 +753,15 @@ private fun VideoLibraryCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (compact) 10.dp else 14.dp,
+                        vertical = if (compact) 9.dp else 12.dp
+                    ),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
                     text = item.song.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleSmall,
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.Bold,
                     color = if (isPlayingCurrent) {
@@ -653,6 +783,157 @@ private fun VideoLibraryCard(
                     },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoListRow(
+    item: DeviceVideoItem,
+    isPlayingCurrent: Boolean,
+    onClick: () -> Unit,
+) {
+    val context = LocalContext.current
+    val thumbnail by produceState<Bitmap?>(initialValue = null, key1 = item.mediaStoreId) {
+        value = VideoThumbnailCache.load(context, item.mediaStoreId)
+    }
+
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isPlayingCurrent) {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            }
+        ),
+        border = if (isPlayingCurrent) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+        } else {
+            null
+        },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(116.dp)
+                    .aspectRatio(16f / 9f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = thumbnail
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = item.song.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.VideoLibrary,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.74f),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(4.dp)
+                ) {
+                    Text(
+                        text = formatDuration(item.song.duration),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Text(
+                    text = item.song.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = RoundedSans,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isPlayingCurrent) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = item.folderName,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = RoundedSans,
+                        color = if (isPlayingCurrent) {
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    item.resolutionLabel?.let { res ->
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f)
+                        ) {
+                            Text(
+                                text = res,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = RoundedSans,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isPlayingCurrent) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isPlayingCurrent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

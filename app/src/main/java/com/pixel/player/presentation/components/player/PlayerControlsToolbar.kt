@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.pixel.player.R
@@ -122,7 +123,8 @@ internal fun PlayerControlsToolbar(
     menuActions: ImmutableList<PlayerToolbarAction>,
     containerColor: Color,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    toolbarHeight: Dp = ToolbarHeight
 ) {
     if (actions.isEmpty() && menuActions.isEmpty()) return
     SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
@@ -144,10 +146,11 @@ internal fun PlayerControlsToolbar(
                 visibleCount = toolbar.visibleCount,
                 slotCount = toolbar.slotCount,
                 containerColor = containerColor,
-                contentColor = contentColor
+                contentColor = contentColor,
+                toolbarHeight = toolbarHeight
             )
         }
-        val height = ToolbarHeight.roundToPx()
+        val height = toolbarHeight.roundToPx()
         val buttonConstraints = Constraints.fixed(toolbar.itemWidthPx.coerceAtLeast(0), height)
         val placeables = buttons.map { it.measure(buttonConstraints) }
         val step = toolbar.itemWidthPx + gapPx
@@ -166,7 +169,8 @@ private fun ToolbarButtons(
     visibleCount: Int,
     slotCount: Int,
     containerColor: Color,
-    contentColor: Color
+    contentColor: Color,
+    toolbarHeight: Dp
 ) {
     for (index in 0 until visibleCount) {
         val action = actions[index]
@@ -175,7 +179,7 @@ private fun ToolbarButtons(
             label = action.label,
             isToggle = action.isToggle,
             checked = action.checked,
-            shapes = toolbarShapes(index, slotCount),
+            shapes = toolbarShapes(index, slotCount, toolbarHeight),
             containerColor = containerColor,
             contentColor = contentColor,
             checkedContainerColor = action.checkedContainerColor,
@@ -187,7 +191,7 @@ private fun ToolbarButtons(
     if (inMenu.isNotEmpty()) {
         ToolbarMenuButton(
             actions = inMenu,
-            shapes = toolbarShapes(visibleCount, slotCount),
+            shapes = toolbarShapes(visibleCount, slotCount, toolbarHeight),
             containerColor = containerColor,
             contentColor = contentColor
         )
@@ -195,8 +199,8 @@ private fun ToolbarButtons(
 }
 
 @Composable
-private fun toolbarShapes(index: Int, slotCount: Int): ToggleButtonShapes = when {
-    slotCount == 1 -> ToggleButtonDefaults.shapesFor(ToolbarHeight)
+private fun toolbarShapes(index: Int, slotCount: Int, toolbarHeight: Dp): ToggleButtonShapes = when {
+    slotCount == 1 -> ToggleButtonDefaults.shapesFor(toolbarHeight)
     index == 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
     index == slotCount - 1 -> ButtonGroupDefaults.connectedTrailingButtonShapes()
     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()

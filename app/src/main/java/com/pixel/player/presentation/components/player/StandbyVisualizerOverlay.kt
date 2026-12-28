@@ -1,5 +1,6 @@
 package com.pixel.player.presentation.components.player
 
+import android.os.Build
 import android.text.format.DateFormat
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedContent
@@ -12,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +25,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,15 +37,18 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.NightsStay
+import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,9 +80,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -99,6 +112,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -117,6 +131,8 @@ private enum class VisualizerStyle(val labelRes: Int) {
  *   `RECORD_AUDIO` permission and zero OS microphone dot.
  * - Standby mode releases the PCM tap (keeping hardware audio offload active for battery life),
  *   updates its clock only once per minute, and applies subtle 60s OLED burn-in pixel shift.
+ * - Cutout-aware responsive layouts center cleanly on phones (portrait & landscape) and tablets,
+ *   and an Adjust Mode lets the user freely drag and pinch-resize the entire stage.
  */
 @Composable
 internal fun StandbyVisualizerDialog(
@@ -141,6 +157,12 @@ internal fun StandbyVisualizerDialog(
         val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
         DisposableEffect(dialogWindow) {
             dialogWindow?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dialogWindow != null) {
+                val attrs = dialogWindow.attributes
+                attrs.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                dialogWindow.attributes = attrs
+            }
             onDispose {
                 dialogWindow?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
@@ -179,6 +201,12 @@ private fun StandbyVisualizerContent(
     var style by rememberSaveable { mutableStateOf(VisualizerStyle.BARS) }
     var pureBlackCanvas by rememberSaveable { mutableStateOf(false) }
     var showChrome by remember { mutableStateOf(true) }
+
+    // Free position & size adjustment state (GPU-transformed at 144 Hz, zero relayout overhead).
+    var isAdjustMode by remember { mutableStateOf(false) }
+    var stageOffsetX by rememberSaveable { mutableFloatStateOf(0f) }
+    var stageOffsetY by rememberSaveable { mutableFloatStateOf(0f) }
+    var stageScale by rememberSaveable { mutableFloatStateOf(1f) }
 
     // Only keep PCM tap & disable audio offload while Visualizer mode is actually selected.
     DisposableEffect(mode) {
@@ -231,8 +259,6 @@ private fun StandbyVisualizerContent(
     }
 
     // 100% opaque solid/calm dark canvas so the player behind never bleeds through.
-    // Standby defaults to pure AMOLED #000000 for zero eye strain and OLED power savings;
-    // Visualizer uses a solid deep dark obsidian tint (or pure black when toggled).
     val usePureBlack = pureBlackCanvas || mode == StandbySurfaceMode.STANDBY
     val solidCanvasColor = if (usePureBlack) {
         Color.Black
@@ -260,8 +286,22 @@ private fun StandbyVisualizerContent(
         Color.White.copy(alpha = 0.68f)
     }
 
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val layoutDirection = LocalLayoutDirection.current
+    val cutoutPadding = WindowInsets.displayCutout.asPaddingValues()
+    val statusPadding = WindowInsets.statusBars.asPaddingValues()
+    val navPadding = WindowInsets.navigationBars.asPaddingValues()
+
+    // Symmetric horizontal cutout clearance keeps both phone portrait & landscape dead-center.
+    val safeHorizontal = maxOf(
+        cutoutPadding.calculateStartPadding(layoutDirection),
+        cutoutPadding.calculateEndPadding(layoutDirection),
+        statusPadding.calculateStartPadding(layoutDirection),
+        statusPadding.calculateEndPadding(layoutDirection),
+        navPadding.calculateStartPadding(layoutDirection),
+        navPadding.calculateEndPadding(layoutDirection),
+    ) + 20.dp
+    val safeTop = maxOf(cutoutPadding.calculateTopPadding(), statusPadding.calculateTopPadding()) + 10.dp
+    val safeBottom = maxOf(cutoutPadding.calculateBottomPadding(), navPadding.calculateBottomPadding()) + 14.dp
 
     Box(
         modifier = Modifier
@@ -271,78 +311,123 @@ private fun StandbyVisualizerContent(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
             ) {
-                showChrome = !showChrome
+                if (!isAdjustMode) {
+                    showChrome = !showChrome
+                }
             }
     ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
-                    top = statusBarTop + 12.dp,
-                    bottom = navBarBottom + 20.dp,
-                    start = 24.dp,
-                    end = 24.dp,
+                    top = safeTop,
+                    bottom = safeBottom,
+                    start = safeHorizontal,
+                    end = safeHorizontal,
                 )
         ) {
-            val isLandscape = maxWidth > maxHeight && maxWidth >= 560.dp
+            val isLandscape = maxWidth > maxHeight && maxWidth >= 520.dp
+            val isCompactHeight = maxHeight < 460.dp
+            val density = LocalDensity.current
+            val maxOffsetXPx = with(density) { (maxWidth * 0.42f).toPx() }
+            val maxOffsetYPx = with(density) { (maxHeight * 0.38f).toPx() }
 
-            AnimatedContent(
-                targetState = mode,
-                transitionSpec = {
-                    val dur = animationSpeed.scaledDuration(220)
-                    fadeIn(tween(dur, easing = FastOutSlowInEasing)) togetherWith
-                        fadeOut(tween(dur, easing = FastOutSlowInEasing))
-                },
-                label = "standbyVisualizerMode"
-            ) { activeMode ->
-                when (activeMode) {
-                    StandbySurfaceMode.VISUALIZER -> {
-                        VisualizerStage(
-                            song = song,
-                            style = style,
-                            isPlaying = isPlaying,
-                            isLandscape = isLandscape,
-                            isPowerSaveMode = isPowerSaveMode,
-                            progressFraction = progressFractionState.value,
-                            displayedPositionMs = displayedPosState.value,
-                            totalDuration = totalDuration,
-                            primaryAccent = primaryAccent,
-                            secondaryAccent = secondaryAccent,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText,
-                            showControls = showChrome,
-                            onPlayPause = onPlayPause,
-                            onPrevious = onPrevious,
-                            onNext = onNext,
-                        )
+            // Movable & resizable stage container
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isAdjustMode) {
+                            Modifier.pointerInput(maxOffsetXPx, maxOffsetYPx) {
+                                detectTransformGestures { _, pan, zoom, _ ->
+                                    stageScale = (stageScale * zoom).coerceIn(0.60f, 1.45f)
+                                    stageOffsetX = (stageOffsetX + pan.x).coerceIn(-maxOffsetXPx, maxOffsetXPx)
+                                    stageOffsetY = (stageOffsetY + pan.y).coerceIn(-maxOffsetYPx, maxOffsetYPx)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .graphicsLayer {
+                        translationX = stageOffsetX
+                        translationY = stageOffsetY
+                        scaleX = stageScale
+                        scaleY = stageScale
                     }
+                    .then(
+                        if (isAdjustMode) {
+                            Modifier.border(
+                                width = 1.5.dp,
+                                color = primaryAccent.copy(alpha = 0.52f),
+                                shape = RoundedCornerShape(24.dp)
+                            )
+                        } else {
+                            Modifier
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                AnimatedContent(
+                    targetState = mode,
+                    transitionSpec = {
+                        val dur = animationSpeed.scaledDuration(220)
+                        fadeIn(tween(dur, easing = FastOutSlowInEasing)) togetherWith
+                            fadeOut(tween(dur, easing = FastOutSlowInEasing))
+                    },
+                    label = "standbyVisualizerMode"
+                ) { activeMode ->
+                    when (activeMode) {
+                        StandbySurfaceMode.VISUALIZER -> {
+                            VisualizerStage(
+                                song = song,
+                                style = style,
+                                isPlaying = isPlaying,
+                                isLandscape = isLandscape,
+                                isCompactHeight = isCompactHeight,
+                                isPowerSaveMode = isPowerSaveMode,
+                                progressFraction = progressFractionState.value,
+                                displayedPositionMs = displayedPosState.value,
+                                totalDuration = totalDuration,
+                                primaryAccent = primaryAccent,
+                                secondaryAccent = secondaryAccent,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                showControls = showChrome && !isAdjustMode,
+                                onPlayPause = onPlayPause,
+                                onPrevious = onPrevious,
+                                onNext = onNext,
+                            )
+                        }
 
-                    StandbySurfaceMode.STANDBY -> {
-                        StandbyClockStage(
-                            song = song,
-                            clockEpochMs = clockEpochMs,
-                            isPlaying = isPlaying,
-                            isLandscape = isLandscape,
-                            nightDim = usePureBlack,
-                            progressFraction = progressFractionState.value,
-                            displayedPositionMs = displayedPosState.value,
-                            totalDuration = totalDuration,
-                            primaryAccent = primaryAccent,
-                            primaryText = primaryText,
-                            secondaryText = secondaryText,
-                            showControls = showChrome,
-                            onPlayPause = onPlayPause,
-                            onPrevious = onPrevious,
-                            onNext = onNext,
-                            modifier = Modifier.offset(x = shiftX, y = shiftY),
-                        )
+                        StandbySurfaceMode.STANDBY -> {
+                            StandbyClockStage(
+                                song = song,
+                                clockEpochMs = clockEpochMs,
+                                isPlaying = isPlaying,
+                                isLandscape = isLandscape,
+                                isCompactHeight = isCompactHeight,
+                                nightDim = usePureBlack,
+                                progressFraction = progressFractionState.value,
+                                displayedPositionMs = displayedPosState.value,
+                                totalDuration = totalDuration,
+                                primaryAccent = primaryAccent,
+                                primaryText = primaryText,
+                                secondaryText = secondaryText,
+                                showControls = showChrome && !isAdjustMode,
+                                onPlayPause = onPlayPause,
+                                onPrevious = onPrevious,
+                                onNext = onNext,
+                                modifier = Modifier.offset(x = shiftX, y = shiftY),
+                            )
+                        }
                     }
                 }
             }
 
-            // Floating Top Bar (Mode Switcher + Style / Night Dim + Close)
+            // Floating Top Bar (Mode Switcher + Style / Night Dim / Move-Resize / Close)
             AnimatedVisibility(
-                visible = showChrome,
+                visible = showChrome || isAdjustMode,
                 enter = fadeIn(tween(animationSpeed.scaledDuration(180))),
                 exit = fadeOut(tween(animationSpeed.scaledDuration(180))),
                 modifier = Modifier.align(Alignment.TopCenter)
@@ -358,14 +443,15 @@ private fun StandbyVisualizerContent(
                         color = Color.White.copy(alpha = 0.12f),
                     ) {
                         Row(
-                            modifier = Modifier.padding(4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             ModePillItem(
                                 selected = mode == StandbySurfaceMode.VISUALIZER,
                                 icon = Icons.Rounded.GraphicEq,
                                 label = stringResource(R.string.visualizer_mode_title),
+                                compact = isCompactHeight,
                                 selectedContainer = primaryAccent,
                                 selectedContent = colorScheme.onPrimary,
                                 unselectedContent = primaryText,
@@ -375,6 +461,7 @@ private fun StandbyVisualizerContent(
                                 selected = mode == StandbySurfaceMode.STANDBY,
                                 icon = Icons.Rounded.Bedtime,
                                 label = stringResource(R.string.standby_mode_title),
+                                compact = isCompactHeight,
                                 selectedContainer = primaryAccent,
                                 selectedContent = colorScheme.onPrimary,
                                 unselectedContent = primaryText,
@@ -383,8 +470,9 @@ private fun StandbyVisualizerContent(
                         }
                     }
 
+                    val topBtnSize = if (isCompactHeight) 36.dp else 40.dp
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (mode == StandbySurfaceMode.VISUALIZER) {
@@ -398,15 +486,19 @@ private fun StandbyVisualizerContent(
                             ) {
                                 Text(
                                     text = stringResource(style.labelRes),
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelMedium,
                                     fontFamily = RoundedSans,
                                     fontWeight = FontWeight.SemiBold,
                                     color = primaryText,
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isCompactHeight) 11.dp else 14.dp,
+                                        vertical = if (isCompactHeight) 8.dp else 10.dp
+                                    )
                                 )
                             }
                             IconButton(
                                 onClick = { pureBlackCanvas = !pureBlackCanvas },
+                                modifier = Modifier.size(topBtnSize),
                                 colors = IconButtonDefaults.iconButtonColors(
                                     containerColor = Color.White.copy(alpha = 0.12f),
                                     contentColor = primaryText
@@ -414,13 +506,34 @@ private fun StandbyVisualizerContent(
                             ) {
                                 Icon(
                                     imageVector = if (pureBlackCanvas) Icons.Rounded.WbSunny else Icons.Rounded.NightsStay,
-                                    contentDescription = stringResource(R.string.standby_night_dim_cd)
+                                    contentDescription = stringResource(R.string.standby_night_dim_cd),
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
 
+                        // Free Move & Resize Layout toggle
+                        IconButton(
+                            onClick = {
+                                isAdjustMode = !isAdjustMode
+                                if (isAdjustMode) showChrome = true
+                            },
+                            modifier = Modifier.size(topBtnSize),
+                            colors = IconButtonDefaults.iconButtonColors(
+                                containerColor = if (isAdjustMode) primaryAccent else Color.White.copy(alpha = 0.12f),
+                                contentColor = if (isAdjustMode) colorScheme.onPrimary else primaryText
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenWith,
+                                contentDescription = stringResource(R.string.visualizer_adjust_cd),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
                         IconButton(
                             onClick = onDismiss,
+                            modifier = Modifier.size(topBtnSize),
                             colors = IconButtonDefaults.iconButtonColors(
                                 containerColor = Color.White.copy(alpha = 0.12f),
                                 contentColor = primaryText
@@ -428,7 +541,125 @@ private fun StandbyVisualizerContent(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.cd_close)
+                                contentDescription = stringResource(R.string.cd_close),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Floating Adjust Mode Control Bar (Scale -, %, +, Reset, Done)
+            AnimatedVisibility(
+                visible = isAdjustMode,
+                enter = fadeIn(tween(160)),
+                exit = fadeOut(tween(160)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 4.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF161920).copy(alpha = 0.94f),
+                    tonalElevation = 4.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (maxWidth >= 460.dp) {
+                            Text(
+                                text = stringResource(R.string.visualizer_adjust_hint),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = RoundedSans,
+                                color = secondaryText,
+                                modifier = Modifier.padding(start = 6.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = { stageScale = (stageScale - 0.08f).coerceIn(0.60f, 1.45f) },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.12f),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Remove,
+                                    contentDescription = null,
+                                    tint = primaryText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "${(stageScale * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontFamily = RoundedSans,
+                            fontWeight = FontWeight.Bold,
+                            color = primaryText
+                        )
+
+                        Surface(
+                            onClick = { stageScale = (stageScale + 0.08f).coerceIn(0.60f, 1.45f) },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.12f),
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = null,
+                                    tint = primaryText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                stageOffsetX = 0f
+                                stageOffsetY = 0f
+                                stageScale = 1f
+                            },
+                            shape = CircleShape,
+                            color = Color.White.copy(alpha = 0.12f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.RestartAlt,
+                                    contentDescription = null,
+                                    tint = primaryText,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = stringResource(R.string.visualizer_adjust_reset),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontFamily = RoundedSans,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = primaryText
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = { isAdjustMode = false },
+                            shape = CircleShape,
+                            color = primaryAccent
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_done),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = RoundedSans,
+                                fontWeight = FontWeight.Bold,
+                                color = colorScheme.onPrimary,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -443,6 +674,7 @@ private fun ModePillItem(
     selected: Boolean,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
+    compact: Boolean,
     selectedContainer: Color,
     selectedContent: Color,
     unselectedContent: Color,
@@ -454,19 +686,22 @@ private fun ModePillItem(
         onClick = onClick
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(
+                horizontal = if (compact) 10.dp else 12.dp,
+                vertical = if (compact) 6.dp else 8.dp
+            ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (selected) selectedContent else unselectedContent,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(if (compact) 15.dp else 16.dp)
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
                 fontFamily = RoundedSans,
                 fontWeight = FontWeight.SemiBold,
                 color = if (selected) selectedContent else unselectedContent
@@ -481,6 +716,7 @@ private fun VisualizerStage(
     style: VisualizerStyle,
     isPlaying: Boolean,
     isLandscape: Boolean,
+    isCompactHeight: Boolean,
     isPowerSaveMode: Boolean,
     progressFraction: Float,
     displayedPositionMs: Long,
@@ -550,17 +786,21 @@ private fun VisualizerStage(
     }
 
     if (isLandscape) {
+        val artSize = if (isCompactHeight) 104.dp else 210.dp
+        val orbSize = if (isCompactHeight) 144.dp else 290.dp
+        val artCorner = if (style == VisualizerStyle.ORB) artSize / 2 else if (isCompactHeight) 20.dp else 28.dp
+
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 60.dp),
+                .padding(top = if (isCompactHeight) 44.dp else 60.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(32.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompactHeight) 20.dp else 32.dp)
         ) {
-            // Left column: Album art + Orb glow + Track Info + Controls
+            // Left column: Album art + Orb glow + Track Info + Controls (centered cleanly even on compact phones)
             Column(
                 modifier = Modifier
-                    .weight(0.44f)
+                    .weight(0.45f)
                     .fillMaxHeight(),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -572,44 +812,45 @@ private fun VisualizerStage(
                             frameTick = frameTick,
                             primary = primaryAccent,
                             secondary = secondaryAccent,
-                            modifier = Modifier.size(290.dp)
+                            modifier = Modifier.size(orbSize)
                         )
                     }
                     SmartImage(
                         model = song.albumArtUriString,
                         contentDescription = song.title,
-                        shape = RoundedCornerShape(if (style == VisualizerStyle.ORB) 120.dp else 28.dp),
+                        shape = RoundedCornerShape(artCorner),
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(210.dp)
+                        modifier = Modifier.size(artSize)
                     )
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 8.dp else 20.dp))
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (isCompactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.Bold,
                     color = primaryText,
-                    maxLines = 2,
+                    maxLines = if (isCompactHeight) 1 else 2,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
                 Text(
                     text = song.displayArtist,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (isCompactHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleMedium,
                     fontFamily = RoundedSans,
                     color = secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 8.dp else 16.dp))
                 StandbyProgressAndControls(
                     progressFraction = progressFraction,
                     displayedPositionMs = displayedPositionMs,
                     totalDuration = totalDuration,
                     isPlaying = isPlaying,
+                    compact = isCompactHeight,
                     primaryAccent = primaryAccent,
                     secondaryText = secondaryText,
                     showControls = showControls,
@@ -620,11 +861,11 @@ private fun VisualizerStage(
                 )
             }
 
-            // Right column: Large live spectrum canvas
+            // Right column: Large live spectrum canvas vertically centered
             Box(
                 modifier = Modifier
-                    .weight(0.56f)
-                    .fillMaxHeight(0.82f),
+                    .weight(0.55f)
+                    .fillMaxHeight(if (isCompactHeight) 0.74f else 0.82f),
                 contentAlignment = Alignment.Center
             ) {
                 SpectrumVisualCanvas(
@@ -643,11 +884,11 @@ private fun VisualizerStage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 64.dp),
+                .padding(top = 60.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Box(contentAlignment = Alignment.Center) {
                 if (style == VisualizerStyle.ORB) {
                     OrbRingsCanvas(
@@ -655,7 +896,7 @@ private fun VisualizerStage(
                         frameTick = frameTick,
                         primary = primaryAccent,
                         secondary = secondaryAccent,
-                        modifier = Modifier.size(280.dp)
+                        modifier = Modifier.size(270.dp)
                     )
                 }
                 SmartImage(
@@ -663,7 +904,7 @@ private fun VisualizerStage(
                     contentDescription = song.title,
                     shape = RoundedCornerShape(if (style == VisualizerStyle.ORB) 120.dp else 28.dp),
                     contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(200.dp)
+                    modifier = Modifier.size(196.dp)
                 )
             }
 
@@ -703,7 +944,7 @@ private fun VisualizerStage(
                 secondary = secondaryAccent,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(170.dp)
+                    .height(164.dp)
             )
 
             StandbyProgressAndControls(
@@ -711,6 +952,7 @@ private fun VisualizerStage(
                 displayedPositionMs = displayedPositionMs,
                 totalDuration = totalDuration,
                 isPlaying = isPlaying,
+                compact = false,
                 primaryAccent = primaryAccent,
                 secondaryText = secondaryText,
                 showControls = showControls,
@@ -860,6 +1102,7 @@ private fun StandbyClockStage(
     clockEpochMs: Long,
     isPlaying: Boolean,
     isLandscape: Boolean,
+    isCompactHeight: Boolean,
     nightDim: Boolean,
     progressFraction: Float,
     displayedPositionMs: Long,
@@ -887,28 +1130,28 @@ private fun StandbyClockStage(
         Row(
             modifier = modifier
                 .fillMaxSize()
-                .padding(top = 56.dp),
+                .padding(top = if (isCompactHeight) 44.dp else 56.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
             Column(
-                modifier = Modifier.weight(0.5f),
+                modifier = Modifier.weight(0.48f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
                     text = timeText,
-                    fontSize = 112.sp,
-                    lineHeight = 116.sp,
+                    fontSize = if (isCompactHeight) 68.sp else 112.sp,
+                    lineHeight = if (isCompactHeight) 72.sp else 116.sp,
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.Bold,
                     color = primaryText,
                     maxLines = 1,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 4.dp else 6.dp))
                 Text(
                     text = dateText,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (isCompactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                     fontFamily = RoundedSans,
                     color = secondaryText,
                     maxLines = 1,
@@ -916,23 +1159,25 @@ private fun StandbyClockStage(
             }
 
             Column(
-                modifier = Modifier.weight(0.5f),
+                modifier = Modifier.weight(0.52f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                val artSize = if (isCompactHeight) 96.dp else 180.dp
+                val artCorner = if (isCompactHeight) 20.dp else 28.dp
                 SmartImage(
                     model = song.albumArtUriString,
                     contentDescription = song.title,
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(artCorner),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
-                        .size(180.dp)
-                        .let { if (nightDim) it.clip(RoundedCornerShape(28.dp)) else it }
+                        .size(artSize)
+                        .let { if (nightDim) it.clip(RoundedCornerShape(artCorner)) else it }
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 8.dp else 18.dp))
                 Text(
                     text = song.title,
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = if (isCompactHeight) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                     fontFamily = RoundedSans,
                     fontWeight = FontWeight.Bold,
                     color = primaryText,
@@ -940,22 +1185,23 @@ private fun StandbyClockStage(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 2.dp else 4.dp))
                 Text(
                     text = song.displayArtist,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (isCompactHeight) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleMedium,
                     fontFamily = RoundedSans,
                     color = secondaryText,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(if (isCompactHeight) 8.dp else 18.dp))
                 StandbyProgressAndControls(
                     progressFraction = progressFraction,
                     displayedPositionMs = displayedPositionMs,
                     totalDuration = totalDuration,
                     isPlaying = isPlaying,
+                    compact = isCompactHeight,
                     primaryAccent = primaryAccent,
                     secondaryText = secondaryText,
                     showControls = showControls,
@@ -970,7 +1216,7 @@ private fun StandbyClockStage(
         Column(
             modifier = modifier
                 .fillMaxSize()
-                .padding(top = 64.dp),
+                .padding(top = 60.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1029,6 +1275,7 @@ private fun StandbyClockStage(
                 displayedPositionMs = displayedPositionMs,
                 totalDuration = totalDuration,
                 isPlaying = isPlaying,
+                compact = false,
                 primaryAccent = primaryAccent,
                 secondaryText = secondaryText,
                 showControls = showControls,
@@ -1047,6 +1294,7 @@ private fun StandbyProgressAndControls(
     displayedPositionMs: Long,
     totalDuration: Long,
     isPlaying: Boolean,
+    compact: Boolean,
     primaryAccent: Color,
     secondaryText: Color,
     showControls: Boolean,
@@ -1057,8 +1305,12 @@ private fun StandbyProgressAndControls(
 ) {
     val colorScheme = LocalMaterialTheme.current
     val animationSpeed = LocalAnimationSpeed.current
+    val playSize = if (compact) 48.dp else 68.dp
+    val playIconSize = if (compact) 24.dp else 32.dp
+    val skipSize = if (compact) 38.dp else 54.dp
+    val skipIconSize = if (compact) 19.dp else 26.dp
     val playCorner by animateDpAsState(
-        targetValue = if (isPlaying) 18.dp else 32.dp,
+        targetValue = if (isPlaying) (if (compact) 14.dp else 18.dp) else (playSize / 2),
         animationSpec = tween(animationSpeed.scaledDuration(200)),
         label = "standbyPlayCorner"
     )
@@ -1071,25 +1323,25 @@ private fun StandbyProgressAndControls(
             progress = { progressFraction.coerceIn(0f, 1f) },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(6.dp)
+                .height(if (compact) 5.dp else 6.dp)
                 .clip(CircleShape),
             color = primaryAccent,
             trackColor = colorScheme.surfaceVariant.copy(alpha = 0.35f),
             drawStopIndicator = {}
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(if (compact) 4.dp else 6.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
                 text = formatDuration(displayedPositionMs),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = secondaryText
             )
             Text(
                 text = formatDuration(totalDuration),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = secondaryText
             )
         }
@@ -1100,22 +1352,22 @@ private fun StandbyProgressAndControls(
             exit = fadeOut(tween(animationSpeed.scaledDuration(180))),
         ) {
             Row(
-                modifier = Modifier.padding(top = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.padding(top = if (compact) 8.dp else 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
                     onClick = onPrevious,
                     shape = CircleShape,
                     color = colorScheme.surfaceContainerHigh.copy(alpha = 0.75f),
-                    modifier = Modifier.size(54.dp)
+                    modifier = Modifier.size(skipSize)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.rounded_skip_previous_filled_24),
                             contentDescription = stringResource(R.string.previous_track),
                             tint = colorScheme.onSurface,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(skipIconSize)
                         )
                     }
                 }
@@ -1124,7 +1376,7 @@ private fun StandbyProgressAndControls(
                     onClick = onPlayPause,
                     shape = RoundedCornerShape(playCorner),
                     color = primaryAccent,
-                    modifier = Modifier.size(68.dp)
+                    modifier = Modifier.size(playSize)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
@@ -1134,7 +1386,7 @@ private fun StandbyProgressAndControls(
                             ),
                             contentDescription = stringResource(if (isPlaying) R.string.cd_pause else R.string.cd_play),
                             tint = colorScheme.onPrimary,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(playIconSize)
                         )
                     }
                 }
@@ -1143,14 +1395,14 @@ private fun StandbyProgressAndControls(
                     onClick = onNext,
                     shape = CircleShape,
                     color = colorScheme.surfaceContainerHigh.copy(alpha = 0.75f),
-                    modifier = Modifier.size(54.dp)
+                    modifier = Modifier.size(skipSize)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             painter = painterResource(R.drawable.rounded_skip_next_filled_24),
                             contentDescription = stringResource(R.string.next_track),
                             tint = colorScheme.onSurface,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(skipIconSize)
                         )
                     }
                 }
